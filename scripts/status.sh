@@ -12,6 +12,6 @@ echo "== Bind-Mounts"; grep -E " /etc/(hosts|shadow|ntpservers.txt|init.d/Firewa
 echo "== Override"; cmp -s /mnt/nv/strev/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml && echo "  aktuell" || echo "  FEHLT/ABWEICHEND"
 echo "== Firewall OUTPUT"; iptables -S OUTPUT | sed "s/^/  /"; echo "  STREV_OUT:"; iptables -S STREV_OUT | sed "s/^/    /"
 echo "== Lauschende Ports"; netstat -tln | awk "NR>2{print \"  \" \$4}" | sort -u | tr "\n" " "; echo
-echo "== Presets"; curl -s http://127.0.0.1:8090/presets | grep -oE "<preset id=\"[0-9]\"|<itemName>[^<]*" | sed "s/<preset id=/  Taste /; s/<itemName>/ /" | paste - -
+echo "== Presets"; curl -s http://127.0.0.1:8090/presets | grep -oE "<preset id=\"[0-9]\"|<itemName>[^<]*" | sed "s/<preset id=/  Taste /; s/<itemName>/ /" | awk "NR%2{printf \"%s\", \$0; next} {print}"
 echo "== Letzte Meldungen"; tail -n 8 /var/volatile/strev/boot.log 2>/dev/null; tail -n 8 /var/volatile/strev/core.log 2>/dev/null
 REMOTE

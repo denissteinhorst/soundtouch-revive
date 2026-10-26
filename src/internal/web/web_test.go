@@ -205,9 +205,17 @@ func TestCSRFAndOriginAndMaliciousInput(t *testing.T) {
 	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, map[string]string{"Origin": "https://evil.example"}); w.Code != 403 {
 		t.Errorf("fremder Origin: %d", w.Code)
 	}
+	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, map[string]string{"Origin": "null"}); w.Code != 403 {
+		t.Errorf("Origin null: %d", w.Code)
+	}
 	if fc.puts.Load() != 0 {
 		t.Fatal("core trotz Ablehnung aufgerufen")
 	}
+	// gleicher Ursprung (wie Safari/Chrome ihn senden) wird akzeptiert
+	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, map[string]string{"Origin": "https://st.local"}); w.Code != 200 {
+		t.Errorf("eigener Origin abgelehnt: %d", w.Code)
+	}
+	fc.puts.Store(0)
 	// bösartige Eingaben → 422, nichts gespeichert, Ausgabe escaped
 	payloads := []string{"; rm -rf /", "$(id)", "`id`", "<script>alert(1)</script>", `"><svg onload=alert(1)>`,
 		"\r\nSet-Cookie: x=y", "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", strings.Repeat("A", 600)}

@@ -45,7 +45,7 @@ xmllint --noout src/device/OverrideSdkPrivateCfg.xml
 for f in src/device/*.sh src/device/rc.local; do sh -n "$f"; done
 
 echo "--- Dienste anhalten"
-S 'for p in $(pgrep -f strev-boot.sh); do kill $p; done; killall strev 2>/dev/null; sleep 1; true'
+S 'for p in $(pgrep -f "[s]trev-boot.sh"); do kill $p; done; killall strev 2>/dev/null; sleep 1; true'
 
 echo "--- Dateien übertragen"
 C build/strev soundtouch:/mnt/nv/strev/bin/strev.new
@@ -65,14 +65,14 @@ R=$(S 'cd /mnt/nv/strev && sha256sum bin/strev bin/strev-boot.sh bin/strev-fw.sh
 [[ "$L" == "$R" ]] || { echo "FEHLER: Prüfsummen weichen ab"; exit 1; }
 echo "Prüfsummen OK"
 
+echo "--- Passwort und Neustart"
 if [[ $KEEP == 0 ]] || ! S 'test -f /mnt/nv/strev/data/auth.json'; then
-  S /mnt/nv/strev/bin/strev passwd
-  echo ">>> Passwort jetzt notieren! Es wird nicht erneut angezeigt. Weiter mit Enter."
-  read -r _ || true
+  echo ">>> Das folgende Passwort jetzt notieren – es wird nicht erneut angezeigt."
+  # Passwort und Neustart in einer Sitzung: danach verlangt SSH das neue Passwort
+  S '/mnt/nv/strev/bin/strev passwd && rm -f /mnt/nv/strev_aus && sync && reboot' || true
+else
+  S 'rm -f /mnt/nv/strev_aus; sync; reboot' || true
 fi
-
-echo "--- Neustart"
-S 'rm -f /mnt/nv/strev_aus; sync; reboot' || true
 sleep 30
 for i in $(seq 1 60); do
   curl -sk -m 3 -o /dev/null "https://$HOST/login" && break
