@@ -19,7 +19,7 @@ Bringt die **6 Preset-Tasten** eines Bose SoundTouch (getestet: SoundTouch 20, F
 | Bind-Mounts über `/etc/hosts`, `/etc/ntpservers.txt`, `/etc/init.d/Firewalls/update_iptables` | Cloud-Hostnamen sperren, PTB-Zeitserver, eigene Firewall-Regeln dauerhaft halten (nur zur Laufzeit, Root-FS unverändert) |
 | iptables-Kette OUTPUT/STREV_OUT | Ausgehend ist nur das erlaubt, was die Radiowiedergabe braucht |
 
-Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Sender und Tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Testprotokoll: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md)
+Offene Punkte: [`docs/TODO.md`](docs/TODO.md) · Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Sender und Tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Testprotokoll: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md)
 
 ## Installation (Kurzfassung)
 Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LAN-Kabel. Ausführlich mit allen Prüfpunkten steht es im [Drehbuch](docs/DREHBUCH-LLM.md).

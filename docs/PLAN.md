@@ -641,3 +641,12 @@ Dokumentation: README, `docs/ARCHITEKTUR.md`, `docs/STREAMS.md`, `docs/TESTPROTO
   1. Idle-Bildschirm (eigene Uhr)
   2. Anzeige der Sender beim Abspielen
   3. Bose-Meldung „Wählen Sie ein Preset oder erkunden Sie Musik in der SoundTouch® App“ ersetzen
+
+## Stand 26.10.2026 spätabends
+- **Fertig und auf dem Gerät:**
+  - Boot-Bildschirm mit Sitzungspasswort und 8-Ziffern-Login
+  - SSH ohne Passwort, nur mit Stick
+  - Display-Werkzeug (Text, Layout, PNG, Snapshot, Countdown, Effekt `matrix`)
+- Das Sitzungspasswort bleibt über `core`-Neustarts erhalten (tmpfs) und ist erst nach einem Geräteneustart neu.
+- Abgenommener Stand des Matrix-Regens: Git-Tag `matrix-regen-v1`.
+- Alle offenen Punkte: [`TODO.md`](TODO.md).

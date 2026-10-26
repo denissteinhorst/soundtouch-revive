@@ -317,4 +317,5 @@ Nach 90 s ist `scripts/status.sh` wieder vollständig.
 - Restore: `docs/RESTORE.md`, Backup: `docs/BACKUP.md`
 - Sender und TLS: `docs/STREAMS.md`
 - Testprotokoll des Referenzgeräts: `docs/TESTPROTOKOLL.md`
+- Offene Punkte: `docs/TODO.md`
 - Rechercheergebnisse: `research/`
