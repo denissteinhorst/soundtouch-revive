@@ -168,7 +168,7 @@ Das Signal kommt **sofort** (mit „Planannahme widerlegt: …“), wenn eine de
 - Befund: macOS sperrt `.Spotlight-V100` auf dem gemounteten Stick (`Operation not permitted`) → Skript bereinigt jetzt ungemountet per mtools (`brew install mtools`)
 - [x] Schritt 5: Gerät per Internetfreigabe gefunden: `192.168.2.2` (DHCP-Lease, MAC `xx:xx:xx:xx:xx:xx`), Mac-Port `en8` (100baseTX FD)
 - [x] Schritt 6: ping ok; offen: 22, 23, 80, 8080, 8090, 8091, 17000; 17008 filtered → Stick-Methode am **USB-A-Port** erfolgreich
-- **Befund:** `/info` meldet `type=SoundTouch 20`, `variant=spotty`, `moduleType=sm2`, SCM-Firmware `27.0.1.46282.4378406` (2021-04-29), nicht 27.0.6 und nicht ST30 (`mojo`). Modell muss der Nutzer am Typenschild bestätigen. Für die Zugangsmethode egal.
+- **Befund:** `/info` meldet `type=SoundTouch 20`, `variant=spotty`, `moduleType=sm2`, SCM-Firmware `27.0.1.46282.4378406` (2021-04-29), nicht 27.0.6 und nicht ST30 (`mojo`). **Vom Nutzer am Typenschild bestätigt: Das Gerät ist ein SoundTouch 20** (nicht 30). Für die Zugangsmethode egal, für Runde 2 relevant (ST20 ist in der Community am besten dokumentiert).
 - [x] Schritt 7: `ssh -F scripts/ssh_config soundtouch` → `uid=0(root)`, Linux spotty 3.14.43+ armv7l. Nötig: `HostKeyAlgorithms +ssh-rsa`, kein KEX/Cipher-Zusatz
 - [x] Schritt 8: `ssh … 'cat <datei>' > lokal` und `scp -O -F scripts/ssh_config soundtouch:<pfad> <ziel>` funktionieren; MD5 `Presets.xml` identisch (`19e45b82…`). `/proc`-Dateien nur per `cat` (scp liefert 0 Byte)
 - MTD-Layout: A/B-Schema (Kernel-Ping/Pong, File-System-Ping/Pong), Persistent-Storage, Update-Staging, Manufacturing-Data
