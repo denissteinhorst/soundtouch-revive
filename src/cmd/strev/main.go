@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -100,6 +101,9 @@ func runCore(args []string) {
 		}
 		// etwas höhere Priorität, damit das Zurückkopieren vor der SPI-Übertragung des Treibers liegt
 		_ = syscall.Setpriority(syscall.PRIO_PROCESS, 0, -5)
+		// zwei Go-Threads: Wächter (hohe Priorität) und Bildberechnung (niedrige) laufen getrennt,
+		// der Kernel teilt die CPU nach Priorität (bei GOMAXPROCS=1 blockierte die Berechnung den Wächter)
+		runtime.GOMAXPROCS(2)
 		s.Display = display.NewOverlay(fb)
 		if s.Fonts, err = display.LoadFonts(display.DeviceFont); err != nil {
 			log.Printf("display: Schrift: %v", err)

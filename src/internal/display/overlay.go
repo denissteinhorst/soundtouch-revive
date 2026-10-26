@@ -137,6 +137,9 @@ func (o *Overlay) guard(ctx context.Context, img *image.Gray) {
 // wird binnen ≤4 ms zurückkopiert – vor der verzögerten SPI-Übertragung des Treibers. Es entstehen
 // dadurch keine zusätzlichen Übertragungen, nur Speicherzugriffe.
 func (o *Overlay) watchMem(ctx context.Context, cur func() *image.Gray) {
+	// eigener Thread mit hoher Priorität, damit Bildberechnungen (niedrige Priorität) den Wächter
+	// nicht verzögern; endet die Goroutine, beendet Go auch den Thread.
+	LockThreadPriority(-15)
 	t := time.NewTicker(4 * time.Millisecond)
 	defer t.Stop()
 	n, k := 0, 0

@@ -1,10 +1,12 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"image/draw"
 	"math/rand/v2"
 	"os"
+	"sync"
 	"time"
 
 	"golang.org/x/image/font"
@@ -95,11 +97,43 @@ func clockMask(t time.Time) [7][21]bool {
 }
 
 func (fs *Fonts) matrix(w, h, seconds, fps int, clock bool, t0 time.Time) ([]Frame, error) {
-	if fps <= 0 || fps > 15 {
-		fps = 12
-	}
 	if seconds <= 0 || seconds > 600 {
 		seconds = 15
+	}
+	g, err := fs.newMatrixGen(w, h, fps, clock)
+	if err != nil {
+		return nil, err
+	}
+	return g.Frames(seconds*g.fps, t0), nil
+}
+
+// MatrixGen hält den Zustand des Regens (Tropfen, Zeichen, Zufall), damit aufeinanderfolgende
+// Abschnitte nahtlos weiterlaufen. Nicht nebenläufig benutzen.
+type MatrixGen struct {
+	gs                 []glyph
+	clock              bool
+	w, h, fps          int
+	cw, ch, cols, rows int
+	xoff, yoff, cx, cy int
+	rng                *rand.Rand
+	drops              []matrixDrop
+	grid               [][]int
+}
+
+type matrixDrop struct {
+	y     float64 // Position des Kopfes (in Zellen)
+	speed float64 // Zellen pro Bild
+	tail  int
+}
+
+// NewMatrixClockGen erzeugt einen fortlaufenden Matrix-Regen mit Uhr.
+func (fs *Fonts) NewMatrixClockGen(w, h, fps int) (*MatrixGen, error) {
+	return fs.newMatrixGen(w, h, fps, true)
+}
+
+func (fs *Fonts) newMatrixGen(w, h, fps int, clock bool) (*MatrixGen, error) {
+	if fps <= 0 || fps > 15 {
+		fps = 12
 	}
 	cw, ch, size := 8, 9, 8.5 // Zelle
 	if clock {
@@ -110,18 +144,9 @@ func (fs *Fonts) matrix(w, h, seconds, fps int, clock bool, t0 time.Time) ([]Fra
 		chars = append(chars, r)
 	}
 	chars = append(chars, []rune("0123456789Z:.=*+-<>¦")...)
-	f := fs.f
-	if b, err := os.ReadFile(KatakanaFont); err == nil {
-		if kf, err := opentype.Parse(b); err == nil {
-			f = kf
-		}
-	}
-	gs, err := renderGlyphs(f, size, chars, cw, ch)
-	if err != nil || len(gs) < 10 {
-		gs, err = renderGlyphs(fs.f, size, []rune("0123456789ABCDEFXYZ:.=*+-<>"), cw, ch)
-		if err != nil {
-			return nil, err
-		}
+	gs, err := fs.cachedGlyphs(size, chars, cw, ch)
+	if err != nil {
+		return nil, err
 	}
 	const clockCols, clockRows = 21, 7
 	cols, rows := w/cw, h/ch+1
@@ -133,37 +158,41 @@ func (fs *Fonts) matrix(w, h, seconds, fps int, clock bool, t0 time.Time) ([]Fra
 		yoff = (h-clockRows*ch)/2 - cy*ch
 		rows = (h - yoff + ch - 1) / ch
 	}
-	type drop struct {
-		y     float64 // Position des Kopfes (in Zellen)
-		speed float64 // Zellen pro Bild
-		tail  int
-	}
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 7))
-	drops := make([]drop, cols)
-	newDrop := func(start bool) drop {
-		d := drop{speed: 0.25 + rng.Float64()*0.55, tail: 5 + rng.IntN(9)}
-		if start {
-			d.y = -rng.Float64() * float64(rows) * 1.5
-		} else {
-			d.y = -float64(rng.IntN(rows))
-		}
-		return d
+	g := &MatrixGen{gs: gs, clock: clock, w: w, h: h, fps: fps, cw: cw, ch: ch, cols: cols, rows: rows,
+		yoff: yoff, cy: cy, rng: rng, drops: make([]matrixDrop, cols)}
+	for i := range g.drops {
+		g.drops[i] = g.newDrop(true)
 	}
-	for i := range drops {
-		drops[i] = newDrop(true)
-	}
-	grid := make([][]int, cols)
-	for c := range grid {
-		grid[c] = make([]int, rows)
-		for r := range grid[c] {
-			grid[c][r] = rng.IntN(len(gs))
+	g.grid = make([][]int, cols)
+	for c := range g.grid {
+		g.grid[c] = make([]int, rows)
+		for r := range g.grid[c] {
+			g.grid[c][r] = rng.IntN(len(gs))
 		}
 	}
-	xoff := (w - cols*cw) / 2
-	n := seconds * fps
+	g.xoff = (w - cols*cw) / 2
+	g.cx = (cols - clockCols) / 2 // 25 − 21 → je 2 Spalten Rand
+	return g, nil
+}
+
+func (g *MatrixGen) newDrop(start bool) matrixDrop {
+	d := matrixDrop{speed: 0.25 + g.rng.Float64()*0.55, tail: 5 + g.rng.IntN(9)}
+	if start {
+		d.y = -g.rng.Float64() * float64(g.rows) * 1.5
+	} else {
+		d.y = -float64(g.rng.IntN(g.rows))
+	}
+	return d
+}
+
+// Frames erzeugt die nächsten n Bilder ab Zeitpunkt t0 (für die Uhr) und setzt den Regen fort.
+func (g *MatrixGen) Frames(n int, t0 time.Time) []Frame {
+	const clockCols, clockRows = 21, 7
+	gs, clock, w, h, cw, ch, cols, rows := g.gs, g.clock, g.w, g.h, g.cw, g.ch, g.cols, g.rows
+	xoff, yoff, cx, cy, rng, drops, grid := g.xoff, g.yoff, g.cx, g.cy, g.rng, g.drops, g.grid
 	frames := make([]Frame, 0, n)
-	dur := time.Second / time.Duration(fps)
-	cx := (cols - clockCols) / 2 // 25 − 21 → je 2 Spalten Rand
+	dur := time.Second / time.Duration(g.fps)
 	for i := 0; i < n; i++ {
 		var mask [clockRows][clockCols]bool
 		if clock {
@@ -196,7 +225,7 @@ func (fs *Fonts) matrix(w, h, seconds, fps int, clock bool, t0 time.Time) ([]Fra
 			}
 			d.y += d.speed
 			if int(d.y)-d.tail > rows {
-				*d = newDrop(false)
+				*d = g.newDrop(false)
 			}
 		}
 		if clock {
@@ -220,5 +249,39 @@ func (fs *Fonts) matrix(w, h, seconds, fps int, clock bool, t0 time.Time) ([]Fra
 		}
 		frames = append(frames, Frame{Img: img, Dur: dur})
 	}
-	return frames, nil
+	return frames
+}
+
+var glyphCache struct {
+	sync.Mutex
+	m map[string][]glyph
+}
+
+// cachedGlyphs rendert die Zeichenmasken einmal je Größe und hält sie im Speicher (das Laden der
+// japanischen Schrift und das Rendern kostete sonst bei jedem Abschnitt viel CPU).
+func (fs *Fonts) cachedGlyphs(size float64, chars []rune, cw, ch int) ([]glyph, error) {
+	key := fmt.Sprintf("%p/%.2f/%d/%d", fs, size, cw, ch)
+	glyphCache.Lock()
+	defer glyphCache.Unlock()
+	if gs, ok := glyphCache.m[key]; ok {
+		return gs, nil
+	}
+	f := fs.f
+	if b, err := os.ReadFile(KatakanaFont); err == nil {
+		if kf, err := opentype.Parse(b); err == nil {
+			f = kf
+		}
+	}
+	gs, err := renderGlyphs(f, size, chars, cw, ch)
+	if err != nil || len(gs) < 10 {
+		gs, err = renderGlyphs(fs.f, size, []rune("0123456789ABCDEFXYZ:.=*+-<>"), cw, ch)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if glyphCache.m == nil {
+		glyphCache.m = map[string][]glyph{}
+	}
+	glyphCache.m[key] = gs
+	return gs, nil
 }

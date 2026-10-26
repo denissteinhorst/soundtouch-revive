@@ -39,7 +39,7 @@ func (s *Server) DisplayRoutes(m *http.ServeMux) {
 // sofort, damit wir nie gleichzeitig mit Bose ins Display schreiben.
 func (s *Server) ShowScene(sc display.Scene) {
 	ctx := context.Background()
-	s.Display.Stop() // vorige Szene (stellt ggf. die Uhr wieder her)
+	// Erst alle Abfragen, dann den Szenenwechsel ohne Lücke (sonst zeichnet Bose dazwischen seine Uhr)
 	standby, err := s.Bose.Standby(ctx)
 	if err != nil || !standby {
 		log.Printf("display: Gerät nicht im Standby, Szene %q entfällt", sc.Name)
@@ -61,6 +61,7 @@ func (s *Server) ShowScene(sc display.Scene) {
 	}
 	stopWatch := make(chan struct{})
 	sc.Restore = false
+	s.Display.Stop() // vorige Szene beenden – direkt vor dem Start der neuen
 	s.setScene(sc.Name, time.Now().Add(sc.Total))
 	sc.OnDone = func() {
 		s.setScene("", time.Time{})
@@ -290,7 +291,8 @@ func (s *Server) currentScene() (string, time.Time) {
 
 const (
 	idleScene = "idle"
-	idleChunk = 30 // Sekunden pro Abschnitt (≈4,5 MB Bilder; der nächste wird im Voraus berechnet)
+	idleChunk = 5 // Sekunden pro Abschnitt (klein, damit die Berechnung den Wächter nicht ausbremst)
+	idleFirst = 1 // erster Abschnitt nach dem Standby: kurz, damit die Uhr sofort erscheint
 	idleFPS   = 12
 )
 
@@ -305,7 +307,7 @@ func (s *Server) IdleLoop(ctx context.Context) {
 		return
 	}
 	w, h := s.Display.FB.W, s.Display.FB.H
-	t := time.NewTicker(500 * time.Millisecond)
+	t := time.NewTicker(200 * time.Millisecond)
 	defer t.Stop()
 	for {
 		select {
@@ -325,10 +327,14 @@ func (s *Server) IdleLoop(ctx context.Context) {
 			t0 = end
 		}
 		// gen berechnet den Abschnitt ab t0 und lässt Bilder weg, deren Zeit schon vorbei ist
-		gen := func(t0 time.Time) ([]display.Frame, time.Time) {
-			fr, err := s.Fonts.MatrixClockFramesFrom(w, h, idleChunk, idleFPS, t0)
-			if err != nil || len(fr) == 0 {
-				log.Printf("display: Idle-Bildschirm: %v", err)
+		mg, err := s.Fonts.NewMatrixClockGen(w, h, idleFPS) // ein Regen für die ganze Standby-Phase
+		if err != nil {
+			log.Printf("display: Idle-Bildschirm: %v", err)
+			continue
+		}
+		gen := func(t0 time.Time, secs int) ([]display.Frame, time.Time) {
+			fr := mg.Frames(secs*idleFPS, t0)
+			if len(fr) == 0 {
 				return nil, t0
 			}
 			next := t0.Add(time.Duration(len(fr)) * fr[0].Dur)
@@ -340,7 +346,7 @@ func (s *Server) IdleLoop(ctx context.Context) {
 			}
 			return fr, next
 		}
-		first, next := gen(t0)
+		first, next := gen(t0, idleFirst)
 		if first == nil {
 			continue
 		}
@@ -358,7 +364,10 @@ func (s *Server) IdleLoop(ctx context.Context) {
 		start := func() {
 			n0 := next
 			go func() {
-				fr, nx := gen(n0)
+				// eigener Thread mit niedriger Priorität: Der Kernel unterbricht die Berechnung, sobald der
+				// Display-Wächter (hohe Priorität) aufwacht. Der Thread endet mit der Goroutine.
+				display.LockThreadPriority(10)
+				fr, nx := gen(n0, idleChunk)
 				next = nx // nur vom jeweils einen Hintergrundlauf gesetzt, gelesen erst nach dem Empfang
 				pending <- fr
 			}()
