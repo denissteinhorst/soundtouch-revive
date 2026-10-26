@@ -584,3 +584,10 @@ Wie in der Projektvorgabe (PLAN.md aktualisieren, committen, `osascript`-Mitteil
   - Getestet: Stick-Datei im Betrieb → Reboot → Boot im Notschalter-Modus → Marker entfernt → normal.
   - Status wird nach `/var/volatile/strev-rc.log` geschrieben, weil der Syslog-Ringpuffer nur ≈40 s hält.
 - [ ] K1.5: AUX/BT-Kurzcheck durch den Nutzer
+- [x] K1.5: Nutzer bestätigt BT, AUX, Fernbedienung (Lautstärke) → **Backup-Gate erfüllt**
+- [x] M0–M3: Machbarkeitstest bestanden → `research/MACHBARKEIT.md`
+  - Relative Orion-Location funktioniert, ebenso Proxy-Weg und Display-Name.
+  - Tasten an Gerät und Fernbedienung funktionieren.
+  - Langes Drücken kopiert den laufenden Sender.
+  - WLAN: Bose-Survey verweigert bei LAN, eigener `iw`-Scan geht. `AddWirelessProfile` (großes A) testet die Verbindung auch bei LAN.
+- Nutzerwunsch: keine TuneIn-Links, nur offizielle Sender-Adressen (Defaults erfüllen das bereits)
