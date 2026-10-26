@@ -165,3 +165,4 @@ Das Signal kommt **sofort** (mit „Planannahme widerlegt: …“), wenn eine de
 - [x] Schritt 3: `scripts/prepare-usb-stick.sh`
 - [x] Schritt 4: `docs/ANLEITUNG-VERBINDUNG.md`
 - USB-Stick: `/dev/disk6`, 7,8 GB, „NO NAME“ (FAT32)
+- Befund: macOS sperrt `.Spotlight-V100` auf dem gemounteten Stick (`Operation not permitted`) → Skript bereinigt jetzt ungemountet per mtools (`brew install mtools`)
