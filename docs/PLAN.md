@@ -208,3 +208,370 @@ Das Signal kommt **sofort** (mit „Planannahme widerlegt: …“), wenn eine de
 5. Wie wird der Webdienst gebaut (statische Go-Binary vs. BusyBox-httpd + TLS) und läuft er auf Port 443 als Nicht-root?
 6. Müssen Streams wegen des alten CA-Stores über HTTP laufen?
 7. Am Ende soll das Gerät ins Heimnetz (WLAN/LAN am Router) statt an den Mac → in Runde 2 einplanen.
+
+
+---
+
+# RUNDE 2
+
+## Neue verbindliche Nutzeranforderungen (26.10.2026)
+- Keine Verbindung nach außen außer zu den Radiosendern (beim Abspielen) und zu offiziellen öffentlichen NTP-Servern (PTB). **Kein einziger Zugriff auf Bose-URLs/-IPs**, auch nicht für die Zeit.
+- Spotify Connect und Alexa dürfen wegfallen (bestätigt). BT, AUX, AirPlay (lokal), Fernbedienung bleiben.
+- Aus dem Heimnetz erreichbar: nur Weboberfläche (HTTPS) und SSH (Wartung). Nichts aus dem Internet.
+- SSH-Root-Passwort = Web-Passwort.
+- Alle Änderungen persistent; nichts von Bose darf sie überschreiben.
+- Netzwerk: Standard LAN/DHCP; WLAN-Verwaltung im Webinterface (SSID-Liste mit Aktualisieren, Passwort, „Verbinden & testen“); LAN hat immer Vorrang.
+
+## Kontext
+Runde 1 ist abgeschlossen (siehe `docs/PLAN.md`, `research/GERAETEANALYSE.md`): Es gibt Root-SSH über den USB-Stick `remote_services`, das Gerät ist ein **SoundTouch 20** (`spotty`, FW 27.0.1, AM335x ARMv7-hf, 120 MB RAM, Root-FS ubifs **ro**, `/mnt/nv` rw mit 29,7 MB frei) und hängt per Internetfreigabe am Mac (`192.168.2.2`).
+Ziel dieser Runde ist die Definition of Done des Gesamtprojekts. Dazu kommen die verbindlichen Anforderungen, die der Nutzer in dieser Sitzung ergänzt hat:
+
+1. **Vollständige Isolation:** Das Gerät baut **keine Verbindung nach außen** auf, nur zu den Radiosendern beim Abspielen eines Presets und zu **offiziellen öffentlichen NTP-Servern** (PTB). **Kein einziger Zugriff auf Bose-URLs oder -IPs**, auch nicht für die Uhrzeit. Spotify Connect und Alexa dürfen deshalb wegfallen (bestätigt). Bluetooth, AUX, AirPlay (lokal) und die Fernbedienung bleiben erhalten.
+2. **Aus dem Heimnetz erreichbar** sind nur die Weboberfläche (HTTPS) und SSH zur Wartung. Aus dem Internet ist nichts erreichbar.
+3. **SSH-Root-Passwort = Passwort der Weboberfläche.**
+4. **Persistenz:** Alle Änderungen überstehen Neustarts. Nichts von Bose überschreibt sie. Jeder Bose-Mechanismus, der eingreift, wird aktiv neutralisiert.
+5. **Netzwerk:** Standard ist LAN/DHCP. In der Weboberfläche gibt es eine **WLAN-Verwaltung**: SSID-Liste mit „Aktualisieren“, Passwort eingeben, Button „Verbinden & testen“. Steckt ein LAN-Kabel, hat **LAN immer Vorrang**.
+
+## Verifizierte Grundlagen (Recherche und nur lesende Gerätechecks)
+- **Autostart:** `/etc/init.d/shelby_local` (S97, **vor** S99SoundTouch) führt `/mnt/nv/rc.local` aus, wenn die Datei ausführbar ist. Das Root-FS wird dafür nicht angefasst.
+- **Cloud-Umleitung:** BoseApp liest `/mnt/nv/OverrideSdkPrivateCfg.xml` (laut `strings`). Originalwerte in `/opt/Bose/etc/SoundTouchSdkPrivateCfg.xml`: `margeServerUrl`, `statsServerUrl`, `swUpdateUrl`, `bmxRegistryUrl`, dazu `usePandoraProductionServer`, `isZeroconfEnabled`, `saveMargeCustomerReport`.
+- **Presets:** `POST :8090/storePreset` und `/removePreset` sind in BoseApp vorhanden. Body:
+  `<preset id="N"><ContentItem source="LOCAL_INTERNET_RADIO" type="stationurl" location="/station?data=<base64(JSON)>" sourceAccount="" isPresetable="true"><itemName>NAME</itemName></ContentItem></preset>`.
+  Ein Tastendruck löst `location` relativ zur Orion-`baseUrl` aus der BMX-Registry auf und holt per GET ein JSON `{"audio":{"hasPlaylist":false,"isRealtime":true,"streamUrl":"…","streams":[…]},"imageUrl":"","name":"…","streamType":"liveRadio"}`. Vorher holt das Gerät ein Token per `POST {baseUrl}/token`.
+- **BMX-Registry** (Format laut gesellix `bmx_services.json`): `{"_links":{"bmx_services_availability":{"href":"../servicesAvailability"}},"askAgainAfter":1230482,"bmx_services":[{…"id":{"name":"LOCAL_INTERNET_RADIO","value":11},"baseUrl":"<BASE>/core02/svc-bmx-adapter-orion/prod/orion","streamTypes":["liveRadio"],"authenticationModel":{"anonymousAccount":{"autoCreate":true,"enabled":true}},"askAdapter":false,"_links":{"bmx_token":{"href":"/token"},"self":{"href":"/"}},"assets":{…}}]}`.
+- `Sources.xml` enthält bereits `LOCAL_INTERNET_RADIO` mit Token.
+- **WLAN:** `/performWirelessSiteSurvey` (GET → `<PerformWirelessSiteSurveyResponse><items><item ssid=… signalStrength=… secure=…><securityTypes><type>…`), `POST /addWirelessProfile` (`<addWirelessProfile timeout="30"><profile ssid="…" password="…" securityType="wpa_or_wpa2"/></addWirelessProfile>`), `/getActiveWirelessProfile`, `/networkInfo`. Der NetManager-Modus „auto“ bedeutet: Kabel hat Vorrang, ohne Kabel werden die gespeicherten WLAN-Profile genutzt. Die Firmware kennt den Zustand `ADD_PROFILE_ETHERNET_PLUGGED_IN`, der Test bei gestecktem Kabel ist also eventuell eingeschränkt (wird im Machbarkeitstest geprüft).
+- **Firewall:** Der Bose-Prozess `Firewall` führt bei jeder Netzänderung `/etc/init.d/Firewalls/update_iptables eth0 wlan0` aus. Das Skript ersetzt die komplette `*filter`-Tabelle per `iptables-restore` und setzt OUTPUT auf ACCEPT. INPUT erlaubt nur das eigene Subnetz. Im Kernel fehlen `owner` und `REJECT`. Vorhanden sind die Matches `state`, `conntrack`, `tcp`, `udp`, `icmp` und die Targets `DNAT`, `SNAT`, `REDIRECT`, `MASQUERADE` sowie ACCEPT/DROP. **IPv6 gibt es im Kernel nicht.**
+- **Zeit:** `/etc/ntpservers.txt` = `0.bose.pool.ntp.org`, `1.bose.pool.ntp.org`, `0.pool.ntp.org`, `time.nist.gov` (gelesen von `/opt/Bose/ClockSync` bzw. `APServer`).
+- **SSH:** OpenSSH 6.6, `/etc/sshd_config` mit `PermitEmptyPasswords yes`, `PermitRootLogin yes`. Root-Passwort in `/etc/shadow` ist leer. `cryptpw -m sha512 -S <salt>` (Passwort über stdin) erzeugt `$6$…`.
+- **Backup-Werkzeuge:** `nanddump` (Default: OOB weglassen, `--bb=skipbad`; wir verwenden `padbad`), `fw_printenv`, `sha256sum`, `tar`, `gzip`. Der USB-Stick ist rw unter `/media/sda1` eingehängt (3,7 GB frei).
+- **Boot-Kette:** U-Boot `bootcmd=run nand_boot` = **immer Ping** (mtd6/mtd8). Pong (mtd7/9) ist der Update-Slot. U-Boot kann laut Env von USB laden, braucht dafür aber die serielle Konsole (Gerät öffnen). Wir fassen mtd0–9, 11 und 12 **nie** an.
+- **Verifizierte Default-Streams** (vom Mac aus, 26.10.2026):
+  | Taste | Sender | URL | Format |
+  |---|---|---|---|
+  | 1 | Radio Duisburg | `https://frontend.streamonkey.net/wf-radioduisburg/stream/mp3` | MP3 128, Redirect auf edgeNN |
+  | 2 | Radio Oberhausen | `https://frontend.streamonkey.net/wf-radiooberhausen/stream/mp3` | MP3 128 |
+  | 3 | Radio Hamburg | `https://rhh.streamabc.net/rhh-rhhlive-mp3-192-9338172` (Alternative AAC: `https://frontend.streamonkey.net/rhh-1036`) | MP3 192 |
+  | 4 | 1LIVE | `https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3` | MP3 128, 302 → rndfnk |
+  | 5 | 1LIVE diggi | `https://wdr-1live-diggi.icecastssl.wdr.de/wdr/1live/diggi/mp3/128/stream.mp3` | MP3 128 |
+  | 6 | Simulator Radio | `https://simulatorradio.stream/320` | MP3 320 |
+  Für alle sechs gibt es auch HTTP-Varianten (`http://…icecast.wdr.de/…`, `http://frontend.streamonkey.net/…`, `http://simulatorradio.stream/320`).
+
+## Architektur (Entscheidung)
+
+```
+Heimnetz ──HTTPS :443──► strev web  (uid nobody, Go)  ──loopback──►  strev core (root, 127.0.0.1:8181, Go)
+Heimnetz ──SSH  :22 ───► sshd (Passwort = Web-Passwort)                 ├─ BMX-Registry + Orion (token/station)
+                                                                       ├─ Cloud-Stubs (marge/stats/updates → schnelle 404)
+BoseApp ──Preset-Taste──► Orion station ──► streamUrl = http://127.0.0.1:8181/stream/<n>
+                                                                       ├─ Stream-Proxy → Sender (Go-TLS, eingebettete Mozilla-CAs)
+                                                                       ├─ iptables-Kette STREV_OUT: öffnet genau IP:Port des Senders
+                                                                       └─ Preset-Sync über :8090/storePreset, WLAN über :8090
+```
+
+- **Eine statische Go-Binary `strev`** (nur stdlib, `CGO_ENABLED=0 GOARCH=arm GOARM=7`) mit den Unterbefehlen `core`, `web`, `passwd`, `fingerprint`, `version`.
+- **Isolation in drei Schichten:**
+  1. **Egress-Firewall** `OUTPUT`: erlaubt sind lo, ESTABLISHED/RELATED, private Netze (Heimnetz, DNS zum Router, mDNS/SSDP), PTB-NTP (UDP 123 an die festen PTB-IPs) sowie die dynamische Kette `STREV_OUT`. Alles andere wird **DROP**pt.
+  2. **`/etc/hosts`** (per Bind-Mount): Alle Bose-, Amazon-, Alexa-, Spotify-, IoT- und Telemetrie-Hostnamen zeigen auf `127.0.0.1`, die NTP-Pool-Namen auf PTB-IPs. So entstehen weder DNS-Anfragen noch Verbindungsversuche zu Bose.
+  3. **Override-XML:** Alle vier Cloud-URLs zeigen auf `http://127.0.0.1:8181/…`. BoseApp bekommt dadurch schnelle lokale Antworten statt Timeouts.
+- **Schutz gegen Überschreiben:** Bind-Mounts aus `/mnt/nv/strev/etc/` über `/etc/hosts`, `/etc/shadow`, `/etc/ntpservers.txt` und `/etc/init.d/Firewalls/update_iptables`. Die eigene Fassung von `update_iptables` = Original + eingefügte Egress-Regeln. Bose spielt unsere Regeln damit bei jedem Firewall-Lauf selbst mit ein. Zusätzlich prüft ein Wächter alle 30 s die Regeln, die Override-XML und die Mounts und stellt sie wieder her. Die Override-XML wird bei jedem Boot aus `/mnt/nv/strev/etc/` neu geschrieben.
+- **Warum ein Proxy:** Ohne `owner`-Match kann die Firewall nicht nach Prozess filtern. Der Proxy löst den Sender-Hostnamen selbst auf, schaltet genau diese IP:Port frei und verbindet sich mit genau dieser IP. Nebeneffekt: Der veraltete CA-Store des Geräts spielt keine Rolle mehr, HTTPS-Streams laufen über das moderne Go-TLS.
+- **Der Proxy ist keine offene Weiterleitung:** `/stream/<n>` bedient nur Slot n aus der aktuellen Konfiguration. Die Orion-Station-Antwort liefert nur dann eine Proxy-URL, wenn die `streamUrl` im `data` exakt einer konfigurierten URL entspricht. Sonst kommt 404.
+- **Die Weboberfläche ist Master** für die Presets. Beim Start und beim Speichern gleicht `core` die Presets am Gerät ab und schreibt abweichende Slots per `/storePreset` neu.
+- **Verworfene Alternativen:** Soundploy (schreibt ins Root-FS `/opt/Bose/html`), AfterTouch on-device (15 MB, große Codebasis, Cloud-Funktionen), TAP-Port 17000 (`envswitch` und `sys configuration` sind schwer zu prüfen und nicht transaktional), Patchen von Binaries oder Neu-Flashen (zu invasiv), BusyBox-httpd + Shell-CGI (kein TLS, Injection-Risiko), Ziel-IP-Allowlist ohne Proxy (BoseApp löst Namen selbst auf und bekommt bei CDN-Round-Robin andere IPs).
+
+### Dateien auf dem Gerät
+```
+/mnt/nv/rc.local                         755 root   Notschalter + Aufruf strev-boot.sh
+/mnt/nv/strev/bin/strev                  755 root   Go-Binary
+/mnt/nv/strev/bin/strev-boot.sh          755 root   Bind-Mounts, Override, Firewall, Start, Wächter
+/mnt/nv/strev/bin/strev-fw.sh            755 root   gibt Egress-Regeln im iptables-restore-Format aus
+/mnt/nv/strev/etc/OverrideSdkPrivateCfg.xml
+/mnt/nv/strev/etc/{hosts,shadow(600),ntpservers.txt,update_iptables(755)}
+/mnt/nv/strev/etc/orig/                  Originale aus dem Root-FS (shadow, hosts, ntpservers.txt, update_iptables)
+/mnt/nv/strev/data/config.json      600 root    Presets (Name+URL), Format-Version
+/mnt/nv/strev/data/auth.json        640 root:<gid nobody>  PBKDF2-Hash
+/mnt/nv/strev/web/                  700 nobody  tls/cert.pem, tls/key.pem (beim ersten Start erzeugt)
+/var/volatile/strev/core.token      644 root    zufälliges Token für web→core (tmpfs, pro Boot neu)
+```
+
+## Schritt 0 – Plan sichern
+Diesen Plan als Abschnitt „Runde 2“ an `docs/PLAN.md` anhängen, dazu die neuen Nutzeranforderungen (Isolation, PTB-NTP, keine Bose-Zugriffe, Spotify/Alexa aus, WLAN-Verwaltung mit LAN-Vorrang, Persistenz, SSH-Passwort = Web-Passwort). `.gitignore` um `build/` ergänzen. Commit und Push.
+
+## Phase 2 – Vollständiges Backup (hartes Gate)
+
+**B1 – Skript `scripts/backup.sh`** (läuft auf dem Mac, Ziel `backup/<YYYYMMDD-HHMM>/`):
+1. Auf dem Gerät: `D=/media/sda1/backup-<ts>; mkdir -p $D`.
+2. `for n in 0 1 2 3 4 5 6 7 8 9 10 11 12; do nanddump -q --bb=padbad -f $D/mtd$n.bin /dev/mtd$n; done`
+3. Zusätzlich (nur lesend):
+   - `fw_printenv > $D/uboot-env.txt`
+   - `cat /proc/mtd /proc/cmdline /proc/mounts > $D/system.txt`
+   - `tar -czf $D/mnt-nv.tar.gz -C /mnt/nv .`
+   - `tar -czf $D/etc.tar.gz -C / etc`
+   - `tar -czf $D/opt-bose-etc.tar.gz -C /opt/Bose etc`
+   - `iptables-save > $D/iptables.txt`
+   - API-XMLs (`/info`, `/presets`, `/sources`, `/networkInfo`) per `curl -s http://127.0.0.1:8090/<x> > $D/api-<x>.xml`
+4. `cd $D && sha256sum * > SHA256SUMS && sync`
+5. Übertragung: `scp -O -r -F scripts/ssh_config soundtouch:$D backup/<ts>/`
+6. Mac: `cd backup/<ts> && shasum -a 256 -c SHA256SUMS` → alle `OK`, sonst Abbruch und Wiederholung.
+7. `backup/<ts>/MANIFEST.md` (gitignored) mit Datei, Größe, SHA-256, mtd-Name und Zweck. `docs/BACKUP.md` (committet) beschreibt Inhalt und Verfahren ohne Geheimnisse.
+8. Plausibilitätsprüfung: Die mtdN-Größen entsprechen `/proc/mtd`. `mnt-nv.tar.gz` enthält `BoseApp-Persistence/1/Presets.xml`, dessen MD5 `19e45b82…` gleich der aus Runde 1 ist.
+- Abbruch: `nanddump`-Fehler auf mtd0–12 oder Prüfsummenfehler zweimal hintereinander → Umschalt-Signal.
+
+**B2 – Restore-Weg (Skripte und Anleitung, `docs/RESTORE.md`):**
+- **Stufe 1, Deinstallation** (`scripts/uninstall.sh`):
+  1. Daemons stoppen.
+  2. Bind-Mounts lösen.
+  3. `/mnt/nv/rc.local`, `/mnt/nv/OverrideSdkPrivateCfg.xml` und `/mnt/nv/strev` löschen.
+  4. Original-Presets aus `backup/<ts>/api-presets.xml` per `/storePreset` zurückschreiben.
+  5. `reboot`.
+- **Stufe 2, Notschalter ohne Netzwerkzugang** (siehe K1): USB-Stick mit den Dateien `remote_services` und `strev_aus` stecken und das Gerät stromlos neu starten. Dann aktiviert `rc.local` nichts und löscht die Override-XML. Das Root-Passwort ist wieder leer (keine Bind-Mounts), und SSH/Telnet sind über den Stick erreichbar. Danach Stufe 1.
+- **Stufe 3, `/mnt/nv` wiederherstellen** (`scripts/restore-nv.sh [--dry-run]`): vergleicht `sha256sum` jeder Datei unter `/mnt/nv` mit `mnt-nv.tar.gz` und spielt nur abweichende bzw. fehlende Originaldateien zurück. Die Presets laufen über die API. Danach `sync; reboot`.
+- **Stufe 4, Factory Reset** (Taste 1 + Lautstärke− beim Einstecken): letzter Ausweg. Er setzt die Bose-Konfiguration zurück. Ob dabei `/mnt/nv/rc.local` und `/mnt/nv/strev` gelöscht werden, ist unbekannt. Danach lässt sich alles per `scripts/install.sh` neu einspielen (Stick mit `remote_services` nötig).
+- **Raw-NAND-Images:** Sie sind nur für Forensik und Expertenrettung gedacht, ein Zurückflashen ist **nicht** vorgesehen (UBI-Erase-Counter, Brick-Risiko). Das ist vertretbar, weil die Lösung mtd0–9, 11 und 12 nie beschreibt.
+
+**K1 – Notschalter-Test (gehört zum Gate):**
+1. Original-`rc.local` v0 aufs Gerät: nur Notschalter-Logik und `logger -t strev "rc.local: normal"`.
+2. Neu starten (`reboot`, Login danach wie gewohnt) → `logread | grep strev` zeigt `normal`.
+3. `touch /media/sda1/strev_aus; reboot` → Log zeigt `Notschalter aktiv`.
+4. `rm /media/sda1/strev_aus; reboot` → wieder `normal`.
+5. Nach jedem Boot: `curl :8090/info` antwortet, und der Nutzer bestätigt kurz AUX oder Bluetooth (physisch).
+- Abbruch: `rc.local` läuft nicht, oder der Stick ist bei S97 nicht gemountet, auch nach Wartezeit → Umschalt-Signal.
+
+**Gate erfüllt**, wenn B1 verifiziert, B2-Skripte geschrieben (Stufe 1 und 3 mit `--dry-run` getestet) und K1 bestanden sind. Commit `Runde 2: Backup und Restore-Weg`. Danach wird **ohne weitere Rückfrage** am Gerät gearbeitet (außer bei physischen Schritten).
+
+## Phase 3 – Machbarkeitstest (vor dem vollen Ausbau)
+
+**M0 – Toolchain:**
+1. `brew install go` und `go version` (≥ 1.24, wegen `crypto/pbkdf2` aus der stdlib).
+2. Modul `src/go.mod` (`module soundtouch-revive`), nur stdlib.
+3. Build per `scripts/build.sh`: `cd src && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w -X main.version=$(git describe --always --dirty)" -o ../build/strev ./cmd/strev`.
+4. `file build/strev` muss „ELF 32-bit LSB executable, ARM, EABI5, statically linked“ zeigen. Größe < 12 MB.
+5. `build/` kommt in `.gitignore`.
+
+**M1 – Minimaler `strev core`:**
+- Endpunkte: `GET /bmx/registry/v1/services` (Registry mit nur `LOCAL_INTERNET_RADIO`, `baseUrl=http://127.0.0.1:8181/core02/svc-bmx-adapter-orion/prod/orion`), `GET …/servicesAvailability` (`{"services":[]}`), `GET|POST …/orion/token` (Token-JSON wie bei gesellix), `GET …/orion/station?data=` (decodiert `data` und liefert die Playback-JSON mit dem rohen `streamUrl`, nur im Machbarkeitstest), `GET …/orion` (Service-Deskriptor).
+- Alle anderen Pfade antworten mit 404.
+- **Jede Anfrage wird protokolliert** (Methode, Pfad, Query gekürzt auf 200 Zeichen, User-Agent) über syslog `logger`-kompatibel bzw. stderr → `logread`.
+
+**M2 – Deployment Test:**
+1. `scp -O` der Binary nach `/mnt/nv/strev/bin/strev`.
+2. `rc.local` v1 ergänzen: `( /mnt/nv/strev/bin/strev core 2>&1 | logger -t strev-core ) &`
+3. `/mnt/nv/OverrideSdkPrivateCfg.xml` = Original mit `<bmxRegistryUrl>http://127.0.0.1:8181/bmx/registry/v1/services</bmxRegistryUrl>`. Die anderen Felder bleiben im ersten Durchlauf **unverändert**. Vor dem Upload auf dem Mac mit `xmllint --noout` prüfen und SHA-256 nach dem Upload vergleichen.
+4. `reboot`.
+
+**M3 – Prüfungen** (Ergebnisse nach `research/MACHBARKEIT.md`):
+1. `logread | grep strev-core` zeigt den Abruf der Registry durch BoseApp.
+2. `curl :8090/sources` listet `LOCAL_INTERNET_RADIO` (Status notieren).
+3. `POST :8090/storePreset` Slot 6 mit `location="/station?data=<b64 {"name":"1LIVE Test","imageUrl":"","streamUrl":"http://wdr-1live-live.icecast.wdr.de/wdr/1live/live/mp3/128/stream.mp3"}>"`. Die Antwort enthält Preset 6.
+4. `POST :8090/key` `PRESET_6` press/release → im Log erscheinen `token` und `station`. `GET :8090/now_playing` zeigt `playStatus=PLAY_STATE` und `itemName` „1LIVE Test“.
+5. **Physisch (Nutzer):** Ton läuft? Was steht im Display? Taste 6 am Gerät und Taste 6 auf der Fernbedienung testen. Langes Drücken von Taste 5, während 1LIVE läuft: Was passiert? (`GET /presets` vorher und nachher vergleichen.)
+6. Variante **absolute** `location` (`http://127.0.0.1:8181/core02/…/orion/station?data=…`) testen, falls relativ scheitert.
+7. Variante **HTTPS direkt** (`streamUrl` = 1LIVE https) testen und das Ergebnis dokumentieren. Das ist nur zur Dokumentation, der Proxy macht die Frage später gegenstandslos.
+8. Variante **Proxy-Zieladresse:** `streamUrl=http://127.0.0.1:8181/teststream`. Der Endpunkt im Machbarkeitstest leitet roh an die 1LIVE-HTTP-URL weiter (io.Copy, Header `Content-Type`, `icy-*`). Ton läuft?
+9. `GET :8090/performWirelessSiteSurvey` bei gestecktem LAN → kommt eine SSID-Liste? Antwort-XML nach `research/MACHBARKEIT.md`.
+10. Ressourcen: `ps`, `cat /proc/<pid>/status | grep VmRSS` für `strev core`.
+- **Abbruch → Umschalt-Signal**, wenn: die Registry nicht abgerufen wird, `/storePreset` mit `LOCAL_INTERNET_RADIO` abgelehnt wird, das Preset weder relativ noch absolut abspielt oder der Ton über die Proxy-URL ausbleibt. Das Gerät bleibt in einem stabilen Zustand (zur Not den Notschalter setzen).
+
+## Phase 4 – Umsetzung
+
+### 4.1 Code-Struktur (`src/`, Go, nur stdlib, deutsche Texte in der UI)
+```
+src/cmd/strev/main.go            Unterbefehle core|web|passwd|fingerprint|version
+src/internal/config/             Laden/Speichern (atomar: tmp+fsync+rename), Defaults (Tabelle oben), Version
+src/internal/validate/           URL, Sendername, SSID, WLAN-Passwort (+ _test.go)
+src/internal/auth/               Passwort-Generator, PBKDF2, Sessions, CSRF, Rate-Limit (+ _test.go)
+src/internal/bose/               Client für 127.0.0.1:8090 (storePreset, presets, key, siteSurvey, addWirelessProfile, networkInfo, getActiveWirelessProfile); XML nur über encoding/xml
+src/internal/bmx/                Registry-JSON, Orion token/station/Deskriptor, Cloud-Stubs
+src/internal/proxy/              Stream-Proxy, Stream-Test
+src/internal/fw/                 STREV_OUT-Verwaltung (exec /usr/sbin/iptables mit Argumentliste, nie Shell)
+src/internal/web/                Handler, html/template (embed), static/style.css (embed)
+src/internal/cacerts/cacert.pem  Mozilla-Bundle von https://curl.se/ca/cacert.pem, geprüft gegen .sha256, per go:embed
+src/device/                      rc.local, strev-boot.sh, strev-fw.sh, hosts, ntpservers.txt, update_iptables.patch, OverrideSdkPrivateCfg.xml
+```
+
+### 4.2 `strev core` (root, nur `127.0.0.1:8181`, `tcp4`)
+- **BMX/Orion** wie M1, aber `station`: `streamUrl` aus `data` muss **exakt** einer URL in `config.json` entsprechen. Dann wird `streamUrl` zu `http://127.0.0.1:8181/stream/<slot>`, `name` kommt aus der Konfiguration. Sonst 404.
+- **Cloud-Stubs:** `/marge/*`, `/stats/*` → 404, `/updates/*` → 404. Jede Anfrage wird protokolliert, damit sichtbar ist, was BoseApp noch versucht.
+- **Stream-Proxy `/stream/<n>`:**
+  - Upstream-URL aus der Konfiguration, maximal 5 Redirects. Jeder Hop wird validiert (Schema http/https, Host gesetzt).
+  - Hostname selbst auflösen (`net.DefaultResolver`, nur IPv4). Für die erste IP `fw.Allow(ip, port)` aufrufen, also `iptables -I STREV_OUT -d <ip>/32 -p tcp --dport <port> -j ACCEPT`.
+  - `DialContext` geht fest auf diese IP. TLS mit `ServerName=host`, `RootCAs`=eingebettetes Bundle, `MinVersion` TLS 1.2.
+  - Request-Header: `User-Agent: soundtouch-revive/<version>`; `Icy-MetaData` wird vom Client übernommen.
+  - Antwort: Status 200 und Header `Content-Type`, `icy-*`. Der Body wird per `io.Copy` gestreamt, bei Client-Abbruch wird geschlossen.
+  - Playlists: Content-Type `audio/x-mpegurl` oder `audio/x-scpls` bzw. Endung `.m3u`/`.pls` → Body ≤ 64 KB lesen und die erste `http(s)`-Zeile verwenden (eine Ebene). HLS (`#EXT-X-`) → 502 mit Log „HLS nicht unterstützt“.
+  - Maximal 2 gleichzeitige Upstreams. `fw.Revoke` 30 s nach dem Ende.
+- **Stream-Test `/internal/test?slot=n` bzw. mit URL im Body:** derselbe Pfad wie der Proxy, aber nur die ersten 32 KB. Ergebnis-JSON: Redirect-Kette, Endstatus, Content-Type, `icy-br`, `icy-name`, TLS-Version, Cipher, Dauer, Fehlertext (deutsch). Prüfung „spielbar“ = Status 200 und Content-Type `audio/mpeg|audio/aac|audio/aacp|audio/ogg|application/ogg|audio/x-aac`.
+- **Preset-Sync:** Beim Start bis zu 180 s auf `:8090/info` warten. Dann `GET /presets` und für jeden Slot Soll (aus der Konfiguration) gegen Ist (source, location, itemName) vergleichen. Abweichende Slots per `/storePreset` schreiben und die Antwort prüfen.
+  - `location`: relativ `/station?data=<url.QueryEscape(base64.StdEncoding(json{name,imageUrl:"",streamUrl}))>`, oder absolut, je nach M3.
+- **Interne API** (Header `X-Strev-Token` = Inhalt von `/var/volatile/strev/core.token`, Vergleich mit `subtle.ConstantTimeCompare`):
+  - `GET /internal/presets`, `PUT /internal/presets` (JSON; core validiert erneut, speichert, synchronisiert und liefert das Ergebnis pro Slot)
+  - `POST /internal/test`
+  - `GET /internal/wifi/scan`, `POST /internal/wifi/connect` (`{ssid, password, securityType}`)
+  - `GET /internal/wifi/status` (`/networkInfo` + `/getActiveWirelessProfile` aufbereitet)
+- **Ressourcen:** `GOMAXPROCS=1`, `GOMEMLIMIT=24MiB`, `GOGC=50` (gesetzt in `strev-boot.sh`). Logging nur ohne Passwörter, Tokens und Session-IDs.
+
+### 4.3 `strev web` (startet als root, bindet `0.0.0.0:443` als `tcp4`, wechselt sofort danach per `syscall.Setgroups([]int{})`, `Setgid(<gid nobody>)`, `Setuid(65534)`, Abbruch bei Fehler)
+- **TLS:** Beim ersten Start ECDSA-P-256-Schlüssel und selbstsigniertes Zertifikat erzeugen (`crypto/x509`, CN `SoundTouch`, SAN: `spotty`, `localhost`, aktuelle eth0/wlan0-IPv4, 10 Jahre) → `/mnt/nv/strev/web/tls/` (0600). `MinVersion` TLS 1.2. **Kein HTTP-Listener**, Port 80 gehört Bose (PtsServer) und bleibt unberührt. `strev fingerprint` gibt SHA-256 des Zertifikats aus.
+- **Seiten** (serverseitig, **kein JavaScript**, eigenes CSS, Deutsch):
+  - `/login` (nur Passwortfeld)
+  - `/presets`: 6 Zeilen Name + URL, „Speichern“, pro Zeile „Testen“, Ergebnisanzeige pro Slot
+  - `/wlan`: Status (aktive Verbindung, IP, SSID), SSID-Liste mit Signal und „Aktualisieren“, Formular SSID (Auswahl oder freie Eingabe) + Passwort + „Verbinden & testen“, Hinweis „Steckt ein LAN-Kabel, wird immer LAN verwendet.“
+  - `POST /logout`
+- **Passwort:**
+  - Format `XXXXX-XXXX-XXXXX` aus dem Alphabet `ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789`, `crypto/rand` mit Rejection-Sampling (ca. 81 Bit).
+  - Speicherung: PBKDF2-HMAC-SHA256, 16 Byte Salt. Iterationen beim Setzen auf ca. 1 s Rechenzeit am Gerät kalibriert, Grenzen [100 000, 1 000 000].
+  - `auth.json` = `{"alg":"pbkdf2-sha256","iter":N,"salt":"b64","hash":"b64"}`.
+  - Vergleich mit `subtle.ConstantTimeCompare`. Es gibt kein Default-Passwort: Ohne `auth.json` ist der Login gesperrt, mit dem Hinweis „Passwort mit scripts/passwort-neu.sh setzen“.
+- **`strev passwd`** (root, per SSH):
+  1. Passwort erzeugen und **einmalig auf stdout** ausgeben.
+  2. `auth.json` atomar schreiben.
+  3. Root-Hash: `cryptpw -m sha512 -S <16 Zeichen [a-zA-Z0-9./] aus crypto/rand>` mit Passwort über **stdin** (exec ohne Shell). Vorher testen, ob `rounds=` im Salt unterstützt wird (`echo -n x | cryptpw -m sha512 -S 'rounds=200000$abcdefgh'` beginnt mit `$6$rounds=`), wenn ja `rounds=200000` verwenden.
+  4. `/mnt/nv/strev/etc/shadow` = `etc/orig/shadow` mit ersetztem root-Feld. Tmp schreiben, umbenennen, danach `umount /etc/shadow; mount -o bind /mnt/nv/strev/etc/shadow /etc/shadow`, weil der Bind-Mount am alten Inode hängt.
+- **Sessions:** 32 Byte Zufall (base64url), Cookie `__Host-strev_sid` mit `HttpOnly; Secure; SameSite=Strict; Path=/`. Idle-Timeout 15 min, absolut 8 h, höchstens 5 Sessions (älteste fliegt). Logout löscht die Session serverseitig und setzt das Cookie mit `Max-Age=0`.
+- **CSRF:** Token pro Session (32 Byte) als Hidden Field in jedem POST-Formular, Vergleich in konstanter Zeit. Login-CSRF über das Pre-Session-Cookie `__Host-strev_pre` + Hidden Field. Zusätzlich: Ist `Origin` gesetzt, muss er `https://<Host-Header>` entsprechen.
+- **Brute-Force-Schutz:**
+  - pro Client-IP 5 Fehlversuche → 15 min Sperre, danach verdoppelt bis 24 h
+  - global 20 Fehlversuche in 15 min → 15 min Gesamtsperre
+  - PBKDF2 serialisiert (Mutex), Fehlantwort frühestens nach 1 s
+  - Meldungen auf Deutsch, z. B. „Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.“
+- **Validierung** (Ablehnung mit konkreter deutscher Meldung, nie stilles Korrigieren):
+  - **URL:** Länge 1–512; jedes Byte im Bereich 0x21–0x7E (also kein Leerzeichen, keine Steuerzeichen, kein CR/LF, kein Nicht-ASCII); `url.Parse` ohne Fehler; Schema exakt `http` oder `https` in Kleinbuchstaben (`HTTP://…` wird mit der Meldung „Bitte das Schema kleinschreiben (http/https).“ abgelehnt); Host nicht leer; kein Userinfo; Port, falls vorhanden, 1–65535; kein Fragment. Damit sind `javascript:`, `file:`, `data:` usw. automatisch abgelehnt.
+  - **Name:** 1–32 Zeichen, Regex `^[A-Za-z0-9ÄÖÜäöüß .,:;!?&'()+/-]+$`, keine führenden oder abschließenden Leerzeichen, keine doppelten Leerzeichen.
+  - **SSID:** 1–32 Byte, druckbares UTF-8 ohne Steuerzeichen.
+  - **WLAN-Passwort:** 8–63 druckbare ASCII-Zeichen oder genau 64 Hex-Zeichen, bei `none` leer.
+  - Alle 6 Slots sind Pflicht.
+- **Escaping:** HTML nur über `html/template`. XML nur über `encoding/xml`. JSON nur über `encoding/json`. Werte nie in Shell-Befehle: `exec.Command` mit Argumentliste, Passwörter über stdin.
+- **Header** bei jeder Antwort: `Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. Kein HSTS (wegen des selbstsignierten Zertifikats).
+- **WLAN „Verbinden & testen“:** `addWirelessProfile` (timeout 30), danach bis zu 40 s `networkInfo`/`getActiveWirelessProfile` abfragen. Je nach M3-Befund bei gestecktem LAN: Ist der Verbindungstest dabei nicht möglich, steht in der UI „Profil gespeichert. Zum Testen LAN-Kabel ziehen; das Gerät ist dann unter `https://<WLAN-IP>` bzw. `https://spotty.local` erreichbar.“ (mDNS-Name aus avahi in der Analyse prüfen und eintragen).
+
+### 4.4 Gerätedateien (`src/device/`)
+- **`rc.local`:**
+  1. Wartet höchstens 10 s auf `/media/sda1`, falls `/dev/sda1` existiert.
+  2. Gibt es `/media/sda1/strev_aus`: `rm -f /mnt/nv/OverrideSdkPrivateCfg.xml`, loggen, `exit 0`.
+  3. Sonst `/mnt/nv/strev/bin/strev-boot.sh` aufrufen. Das Skript macht synchron nur schnelle Schritte und schickt den Rest in den Hintergrund.
+  4. `exit 0`.
+- **`strev-boot.sh`:**
+  1. Override-XML aus `etc/` kopieren, falls sie per `cmp` abweicht.
+  2. Bind-Mounts `hosts`, `shadow`, `ntpservers.txt`, `update_iptables`, jeweils nur, wenn noch nicht in `/proc/mounts`.
+  3. `strev-fw.sh apply`: schreibt die OUTPUT- und STREV_OUT-Regeln sofort mit `iptables-restore --noflush`, weil der Firewall-Prozess erst nach S99 läuft.
+  4. `mkdir -p /var/volatile/strev`.
+  5. Respawn-Schleifen im Hintergrund für `strev core` und `strev web` (Pause 5 s zwischen Neustarts, Ausgabe → `logger`).
+  6. `pidof sshd || /usr/sbin/sshd -o PermitEmptyPasswords=no -o ListenAddress=0.0.0.0`
+  7. Wächter alle 30 s: `iptables -S OUTPUT | grep -q 'STREV_OUT'` sonst neu anwenden; Mounts prüfen; Override-XML per `cmp` prüfen. Jede Korrektur wird geloggt.
+- **`strev-fw.sh`:**
+  - Ausgabe der Regeln:
+    - `:STREV_OUT - [0:0]`
+    - `-A OUTPUT -o lo -j ACCEPT`
+    - `-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`
+    - `-A OUTPUT -d 10.0.0.0/8|172.16.0.0/12|192.168.0.0/16|169.254.0.0/16|224.0.0.0/4|255.255.255.255/32|203.0.113.0/24 -j ACCEPT` (je eine Regel)
+    - `-A OUTPUT -p udp --dport 123 -d <PTB-IP> -j ACCEPT` (für ptbtime1/2/3.ptb.de; IPs bei der Umsetzung per `dig +short` ermitteln und fest eintragen)
+    - `-A OUTPUT -j STREV_OUT`
+    - `-A OUTPUT -j DROP`
+  - Modi `print` (für die Firewall-Integration) und `apply`.
+- **`update_iptables.patch`:** erzeugt aus dem Original (aus dem Backup) die Fassung, die in `iptables_filter_setup` nach `$(block_remote_traffic "$@")` die Zeile `$( [ -x /mnt/nv/strev/bin/strev-fw.sh ] && /mnt/nv/strev/bin/strev-fw.sh print )` einfügt. Prüfung auf dem Mac mit `bash -n`. Auf dem Gerät testen: den Firewall-Lauf auslösen (`ifconfig eth0 down; sleep 5; ifconfig eth0 up` **nur bei angeschlossenem Kabel**, alternativ das Skript direkt mit `eth0 wlan0` aufrufen) → `iptables -S` enthält die Regeln.
+- **`hosts`:**
+  - `127.0.0.1 localhost.localdomain localhost spotty`
+  - Für jeden Namen aus `strings /opt/Bose/* /usr/local/bin/* /usr/bin/* /etc/* 2>/dev/null | grep -oiE '([a-z0-9-]+\.)+(bose\.(com|io|cn|de)|bosecm\.com|bose\.ninja|amazon\.com|amazonaws\.com|alexa\.com|amazonalexa\.com|spotify\.com|scdn\.co|pandora\.com|deezer\.com|iheart\.com|siriusxm\.com|tunein\.com|radiotime\.com|bose\.pool\.ntp\.org)' | sort -u`: `127.0.0.1 <name>`. Die Liste wird manuell geprüft und committet.
+  - Zusätzlich `0.bose.pool.ntp.org`, `1.bose.pool.ntp.org`, `0.pool.ntp.org`, `time.nist.gov` → PTB-IPs.
+- **`ntpservers.txt`:** `ptbtime1.ptb.de`, `ptbtime2.ptb.de`, `ptbtime3.ptb.de`. Bei der Umsetzung prüfen, ob ClockSync die Datei nutzt (`strings /opt/Bose/ClockSync | grep -i ntp`).
+- **`OverrideSdkPrivateCfg.xml`:** Kopie des Originals, `margeServerUrl=http://127.0.0.1:8181/marge`, `statsServerUrl=http://127.0.0.1:8181/stats`, `swUpdateUrl=http://127.0.0.1:8181/updates/soundtouch`, `bmxRegistryUrl=http://127.0.0.1:8181/bmx/registry/v1/services`. Die übrigen Felder bleiben unverändert. Vor dem Upload `xmllint --noout`.
+
+### 4.5 Mac-Skripte (`scripts/`)
+- `build.sh` – Build und Unit-Tests: `cd src && go vet ./... && go test ./...`, danach Cross-Build.
+- `install.sh`:
+  1. Prüft: Backup vorhanden, SSH geht.
+  2. Legt `etc/orig/` vom Gerät an, sofern noch nicht vorhanden.
+  3. Lädt Binary und Gerätedateien hoch (`scp -O`) und vergleicht SHA-256.
+  4. Setzt Rechte, startet `strev passwd` und gibt das Passwort einmalig aus.
+  5. Zeigt den Zertifikats-Fingerprint.
+  6. `reboot` und Warten auf Port 443.
+  - Idempotent, nutzbar als Neuinstallation nach einem Factory Reset.
+- `uninstall.sh`, `restore-nv.sh` – siehe Phase 2.
+- `passwort-neu.sh` – `ssh … /mnt/nv/strev/bin/strev passwd`.
+- `status.sh` – Prozesse, RSS, Regeln, Mounts, Override, Presets.
+- `capture.sh` – gibt den Befehl für den Nutzer aus: `! sudo tcpdump -i bridge100 -nn -s 128 -w backup/capture-<ts>.pcap 'not (src net 192.168.2.0/24 and dst net 192.168.2.0/24)'`. Auswertung mit `tcpdump -r … -nn | awk` nach Ziel-IP/Port und `tcpdump -r … -nn port 53` (abgefragte Namen).
+
+### 4.6 Persistenz-Matrix (in `docs/ARCHITEKTUR.md`)
+| Bose-Mechanismus | Wirkung ohne Gegenmaßnahme | Gegenmaßnahme |
+|---|---|---|
+| `Firewall`/`update_iptables` bei Netzwechsel | löscht Egress-Regeln | Bind-Mount der eigenen Fassung + Wächter |
+| BoseApp liest SdkPrivateCfg | Cloud-URLs | Override in `/mnt/nv`, bei jedem Boot neu geschrieben + Wächter |
+| ClockSync NTP | Bose-NTP-Pool | Bind-Mount `ntpservers.txt` + `hosts` + Firewall |
+| Firmware-Update (Cloud/17008/App) | würde das Root-FS ersetzen | `swUpdateUrl` lokal, Cloud-Hosts in `hosts`, Egress-DROP, 17008 inbound bereits DROP |
+| Langes Drücken der Preset-Taste | speichert den laufenden Inhalt | erlaubt; beim nächsten Neustart oder Speichern setzt core die Web-Belegung wieder |
+| Factory Reset | Bose-Konfiguration weg | `scripts/install.sh` erneut ausführen (dokumentiert) |
+
+## Phase 5 – Tests & Abnahme (Protokoll `docs/TESTPROTOKOLL.md`)
+1. **Unit-Tests** (`go test ./...`):
+   - Validierung mit bösartigen Eingaben: `; rm -rf /`, `$(id)`, `` `id` ``, `|`, `&&`, `<script>`, `"><svg onload=…>`, `]]>`, `&xxe;`, `\r\nSet-Cookie:`, `%0d%0a`, NUL, Unicode-Steuerzeichen, Werte mit 513 und 10 000 Zeichen, `javascript:alert(1)`, `JaVaScRiPt:`, `file:///etc/passwd`, `data:text/html,…`, `ftp://`, `http://user:pw@host/`, `http:///nohost`. Erwartung: alle abgelehnt.
+   - Gültige Defaults werden angenommen.
+   - XML-Rundlauf mit `<>&"'` im Namen (über das Allowlist-Verbot hinaus als Encoder-Test).
+   - PBKDF2 verifiziert richtig und falsch. Passwort-Generator trifft das Format und ist gleichverteilt (χ²-Grobtest).
+   - Rate-Limit-Zustände, Session-Ablauf, CSRF fehlt oder falsch → 403.
+2. **Gerät, Presets** (physisch, Nutzer bestätigt jede Zeile): Für Taste 1–6 am Gerät **und** auf der Fernbedienung den richtigen Sender und den richtigen Displaynamen protokollieren. Wechsel zwischen Presets per Fernbedienung. Langes Drücken dokumentieren.
+3. **Sofort wirksam:** In der Weboberfläche Slot 6 umbenennen und die URL ändern → Taste 6 spielt ohne Neustart den neuen Sender mit neuem Namen.
+4. **Bestehende Funktionen:** Bluetooth koppeln und abspielen, AUX, AirPlay (falls vom Nutzer genutzt), Lautstärke und Power per Fernbedienung. Der Nutzer bestätigt.
+5. **Persistenz:** `reboot`, danach 10 s stromlos → alle Presets, Regeln (`iptables -S`), Mounts, Override, Web und SSH funktionieren. Firewall-Lauf provozieren (LAN ziehen und stecken, Nutzer) → Regeln bleiben.
+6. **Isolation:** `capture.sh` über Boot + 15 min Leerlauf + je 30 s Abspielen jedes Presets. Erwartung: Ziel-IPs nur Sender-IPs (passend zu den Proxy-Logs) und PTB-IPs (UDP 123). DNS-Anfragen nur für Sender- und PTB-Namen, **keine** mit `bose`, `amazon`, `spotify` usw. Treffer → Name in `hosts` aufnehmen und wiederholen.
+7. **Web:**
+   - richtiges und falsches Passwort
+   - Sperre nach 5 Fehlversuchen (`curl`-Schleife)
+   - Logout → altes Cookie ungültig
+   - Session-Ablauf (Idle-Timeout per Test-Flag `-idle 60s` verkürzen)
+   - POST ohne oder mit falschem CSRF → 403
+   - Cross-Origin-POST mit `Origin: https://evil` → 403
+   - Header vorhanden (`curl -skI`)
+   - `curl -sk https://<ip>/../../etc/passwd` → 404
+   - TLS: `openssl s_client -connect <ip>:443 -tls1_1` scheitert, TLS 1.2/1.3 klappt
+   - Prozess `web` hat in `/proc/<pid>/status` `Uid: 65534 …`
+8. **Bösartige Eingaben über die UI** (per `curl` mit gültiger Session und CSRF): jede Payload aus 5.1 als Name und als URL → deutsche Fehlermeldung, Konfiguration unverändert, `/presets` am Gerät unverändert.
+9. **SSH:** `ssh root@<ip>` ohne Passwort scheitert, mit dem Web-Passwort klappt es. `scripts/passwort-neu.sh` → das neue Passwort gilt für Web und SSH, das alte nicht mehr. Über `nmap` vom Mac: 22 und 443 offen. Zusätzlich vom Gerät aus prüfen: `netstat -tln` zeigt keine Bindung auf ein fremdes Interface.
+10. **WLAN:**
+    - SSID-Liste laden und aktualisieren.
+    - Heimnetz-Profil mit Passwort hinzufügen.
+    - Nutzer zieht das LAN-Kabel → Gerät ist per WLAN (IP aus dem Router bzw. `networkInfo`) unter `https://<ip>` erreichbar.
+    - Kabel wieder stecken → LAN hat Vorrang (`networkInfo`).
+    - Falsches Passwort → verständliche Meldung.
+11. **Ressourcen:** RSS und CPU (`top -b -n 1`) von core und web im Leerlauf, beim Abspielen und unter 50 parallelen `curl`-Logins. Grenzen: core + web < 40 MB RSS zusammen, Ton ohne Aussetzer.
+12. **Restore:**
+    - `uninstall.sh --dry-run` und `restore-nv.sh --dry-run` zeigen plausible Aktionen.
+    - Backup-Prüfsummen erneut mit `shasum -c` geprüft.
+    - Notschalter (K1) mit fertiger Installation wiederholen: Mit `strev_aus` bleibt alles aus und das Root-Passwort ist leer. Datei entfernen → alles wieder aktiv.
+
+## Phase 6 – Dokumentation
+- **`README.md` (Deutsch):**
+  - Was geändert wurde und warum (Architektur-Grafik, Isolation)
+  - Installation und Neuinstallation (Stick mit `remote_services` → `scripts/install.sh`)
+  - Bedienung der Weboberfläche (Login, Presets, Testen, WLAN)
+  - Passwort neu setzen
+  - Rollback/Restore Schritt für Schritt (Stufen 1–4)
+  - Notschalter
+  - Bekannte Einschränkungen: kein HLS; Spotify Connect und Alexa aus; Zertifikatswarnung im Browser (Fingerprint prüfen); langes Drücken; Factory Reset → neu installieren; Telnet bleibt aktiv, solange der Stick mit `remote_services` steckt → **Stick am Ende entfernen**
+- Weitere Dokumente: `docs/ARCHITEKTUR.md`, `docs/BACKUP.md`, `docs/RESTORE.md`, `docs/STREAMS.md` (Testergebnisse je Sender: Status, Content-Type, Codec, Bitrate, TLS-Version, Erreichbarkeit vom Gerät, HTTPS-Entscheidung), `docs/TESTPROTOKOLL.md`, `research/MACHBARKEIT.md`.
+- `docs/PLAN.md` wird fortlaufend ergänzt (dieser Plan als Abschnitt „Runde 2“ + Fortschritt). Commits nach jedem Teilschritt, Push nach `origin main`. `backup/` und `build/` werden nie committet.
+
+## Abschluss
+1. Nach bestandenen Tests in den Endzustand bringen: WLAN-Profil über die Weboberfläche einrichten bzw. bestätigen, LAN-Kabel ziehen (Nutzer), `scripts/ssh_config` auf die WLAN-IP bzw. `spotty.local` umstellen.
+2. Kurztest aus dem Heimnetz: Web, SSH und Taste 1.
+3. Den Nutzer bitten, den USB-Stick zu entfernen (Telnet aus). Er sollte ihn als Notfall-Stick aufbewahren, die Anleitung zum Notschalter steht im README.
+4. Die macOS-Internetfreigabe kann der Nutzer danach ausschalten.
+
+## Umschalt-Signal in Runde 2
+Wie in der Projektvorgabe (PLAN.md aktualisieren, committen, `osascript`-Mitteilung, Banner, anhalten) bei:
+- Abbruchbedingungen in B1, K1, M3
+- einem unerwarteten Boot-Problem, das sich nicht mit dem Notschalter beheben lässt
+- Isolationstest mit Bose-Verbindungen, die sich nicht abstellen lassen
+- jeder anderen widerlegten Planannahme
+
+## Physische Schritte des Nutzers (jeweils auf Bestätigung warten)
+- K1: AUX/BT-Kurzcheck nach den Neustarts
+- M3.5: Ton, Display, Tasten, Fernbedienung
+- 5.2–5.5: Preset- und Funktionstests, Stromtrennung
+- 5.6: `! sudo tcpdump …` starten und beenden
+- 5.10: LAN ziehen und stecken
+- Abschluss: Stick entfernen
+
+## Fortschritt Runde 2
+
+- [x] Schritt 0: Plan gesichert
