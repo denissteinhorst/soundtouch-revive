@@ -172,3 +172,39 @@ Das Signal kommt **sofort** (mit „Planannahme widerlegt: …“), wenn eine de
 - [x] Schritt 7: `ssh -F scripts/ssh_config soundtouch` → `uid=0(root)`, Linux spotty 3.14.43+ armv7l. Nötig: `HostKeyAlgorithms +ssh-rsa`, kein KEX/Cipher-Zusatz
 - [x] Schritt 8: `ssh … 'cat <datei>' > lokal` und `scp -O -F scripts/ssh_config soundtouch:<pfad> <ziel>` funktionieren; MD5 `Presets.xml` identisch (`19e45b82…`). `/proc`-Dateien nur per `cat` (scp liefert 0 Byte)
 - MTD-Layout: A/B-Schema (Kernel-Ping/Pong, File-System-Ping/Pong), Persistent-Storage, Update-Staging, Manufacturing-Data
+- [x] Schritt 9: Reproduzierbarkeit: nach Stromtrennung wieder 192.168.2.2, Port 22 offen, `uid=0(root)` (Uptime 63 s)
+- [x] Schritt 10: `scripts/inventory.sh` (nur lesend) → `research/GERAETEANALYSE.md`
+
+## Zusammenfassung Runde 1 (Umschalt-Signal, 26.10.2026)
+
+**Erledigt:** Recherche (`research/01–04`), Repo-Struktur, USB-Stick vorbereitet, Direktverbindung, Root-Shell, Dateiübertragung, Reproduzierbarkeit, Bestandsaufnahme. **Am Gerät wurde nichts verändert** (keine Datei geschrieben, kein `rw`, Port 17000 nicht benutzt).
+
+**Befunde:**
+- Gerät ist ein **SoundTouch 20** (`spotty`), nicht 30. Firmware **27.0.1** (nicht 27.0.6).
+- AM335x ARMv7-hf, 120 MB RAM, Kernel 3.14.43, Root-FS ubifs **ro** mit 4,4 MB frei, `/mnt/nv` rw mit 29,7 MB frei.
+- NAND mit **A/B-Schema** (Kernel/FS Ping/Pong), `nanddump` vorhanden. Der USB-Stick ist am Gerät rw unter `/media/sda1` eingehängt (Backup-Ziel).
+- **`/mnt/nv/rc.local`** wird beim Booten von `/etc/init.d/shelby_local` ausgeführt → persistenter Autostart ohne Root-FS-Änderung.
+- `remote_services_enabled` prüft `/etc`, `/mnt/nv`, `/tmp/remote_services`. Der USB-Hook (`/etc/udev/scripts/mount.sh`) legt `/tmp/remote_services` an und startet sshd/telnetd sofort.
+- Root-Passwort leer, OpenSSH 6.6. Die **Bose-Firewall** lässt auf eth0/wlan0 nur das eigene Subnetz zu.
+- Kein Python/Lua, Perl kaputt. BusyBox 1.19.4 (httpd ohne TLS), OpenSSL 1.0.2 (TLS 1.2), curl 7.50.3.
+- CA-Store ohne ISRG Root X1/USERTrust → HTTPS-Streams wahrscheinlich problematisch.
+- Alle 6 Presets sind TuneIn-`stationurl` (Cloud-Auflösung, jetzt tot).
+
+**Funktionierende Zugangsmethode (exakt):**
+1. Stick (MBR, FAT32 4 GB, Boot-Flag, nur `remote_services`): `sudo bash scripts/prepare-usb-stick.sh diskN` (benötigt `brew install mtools`)
+2. Stick in die **USB-A**-Buchse des SoundTouch, LAN-Kabel Mac (`en8`, Thunderbolt Ethernet Slot 0) ↔ Gerät
+3. macOS-Internetfreigabe WLAN → Thunderbolt Ethernet Slot 0 → Gerät bekommt `192.168.2.2` (`cat /private/var/db/dhcpd_leases`)
+4. Gerät stromlos machen, wieder einschalten, 90 s warten (oder Stick per Hotplug stecken)
+5. `ssh -F scripts/ssh_config soundtouch` (root, kein Passwort; Config setzt `HostKeyAlgorithms +ssh-rsa`)
+6. Dateien: `ssh -F scripts/ssh_config soundtouch 'cat <pfad>' > lokal` oder `scp -O -F scripts/ssh_config soundtouch:<pfad> <ziel>`
+
+**Neue Nutzeranforderung (für Runde 2 verbindlich):** Das SSH-Root-Passwort ist **dasselbe wie das Webdienst-Passwort**. SSH darf **nicht aus dem Internet erreichbar** sein.
+
+**Offene Fragen für die nächste Planung:**
+1. Wie lässt sich das Root-Passwort setzen, obwohl `/etc/shadow` auf dem ro-Root-FS liegt (bind-mount aus `/mnt/nv` per `rc.local`, oder Root-FS gezielt ändern)? Muss Telnet (23) dann abgeschaltet werden, weil es kein Passwort nutzt?
+2. Soll SSH dauerhaft ohne Stick laufen (`/mnt/nv/remote_services`)?
+3. Preset-Mechanismus: BMX-Emulation lokal (Override-XML) oder ein anderes ContentItem? Was ist mit dem Display-Namen?
+4. Wie sieht der Recovery-Weg aus (A/B-Slots, U-Boot-Env, USB-Update) und was löscht ein Factory Reset?
+5. Wie wird der Webdienst gebaut (statische Go-Binary vs. BusyBox-httpd + TLS) und läuft er auf Port 443 als Nicht-root?
+6. Müssen Streams wegen des alten CA-Stores über HTTP laufen?
+7. Am Ende soll das Gerät ins Heimnetz (WLAN/LAN am Router) statt an den Mac → in Runde 2 einplanen.
