@@ -1,10 +1,10 @@
 #!/bin/bash
 # Installiert bzw. aktualisiert soundtouch-revive auf dem SoundTouch (idempotent, auch nach Factory Reset).
 # Voraussetzung: SSH-Zugang (Wartungs-Stick mit remote_services gesteckt), Backup unter backup/.
-# Aufruf: scripts/install.sh [--keep-password]
+# Aufruf: scripts/install.sh
+# Danach: Passwort (NNNN-NNNN) steht nach dem Neustart 60 s im Display; es gilt für Web und SSH bis zum nächsten Start.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-KEEP=0; [[ "${1:-}" == "--keep-password" ]] && KEEP=1
 S() { ssh -F scripts/ssh_config soundtouch "$@"; }
 C() { scp -O -q -F scripts/ssh_config "$@"; }
 HOST=$(ssh -G -F scripts/ssh_config soundtouch | awk '$1=="hostname"{print $2}')
@@ -65,19 +65,15 @@ R=$(S 'cd /mnt/nv/strev && sha256sum bin/strev bin/strev-boot.sh bin/strev-fw.sh
 [[ "$L" == "$R" ]] || { echo "FEHLER: Prüfsummen weichen ab"; exit 1; }
 echo "Prüfsummen OK"
 
-echo "--- Passwort und Neustart"
-if [[ $KEEP == 0 ]] || ! S 'test -f /mnt/nv/strev/data/auth.json'; then
-  echo ">>> Das folgende Passwort jetzt notieren – es wird nicht erneut angezeigt."
-  # Passwort und Neustart in einer Sitzung: danach verlangt SSH das neue Passwort
-  S '/mnt/nv/strev/bin/strev passwd && rm -f /mnt/nv/strev_aus && sync && reboot' || true
-else
-  S 'rm -f /mnt/nv/strev_aus; sync; reboot' || true
-fi
+echo "--- Neustart"
+# Das Sitzungspasswort (NNNN-NNNN) erzeugt strev core bei jedem Start neu und zeigt es 60 s im Display an.
+S 'rm -f /mnt/nv/strev_aus; sync; reboot' || true
 sleep 30
 for i in $(seq 1 60); do
   curl -sk -m 3 -o /dev/null "https://$HOST/login" && break
   sleep 5
 done
 curl -sk -m 5 -o /dev/null -w "Weboberfläche: HTTP %{http_code}\n" "https://$HOST/login"
-echo "Zertifikat (SHA-256): $(S /mnt/nv/strev/bin/strev fingerprint 2>/dev/null || echo '?')"
+echo "Zertifikat (SHA-256): $(echo | openssl s_client -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+echo "Passwort: steht jetzt 60 s im Display des Lautsprechers (NNNN-NNNN)."
 echo "OK: https://$HOST/"

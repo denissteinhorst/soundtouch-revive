@@ -185,8 +185,24 @@ func (s *Server) displaySnapshot(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// BootIP zeigt nach dem Start die IP-Adresse an, sobald das Gerät eine hat.
-func (s *Server) BootIP(ctx context.Context, dur time.Duration) {
+// BootLayout ist der Boot-Bildschirm: Marke, „Konfiguration“, Linie, Adresse, Sitzungspasswort,
+// unten ein Balken, der in seconds Sekunden auf null schrumpft. Nullen mit Schrägstrich.
+func BootLayout(ip, pw string, seconds int) display.Layout {
+	return display.Layout{
+		Top: 2,
+		Elements: []display.Element{
+			{Kind: "text", Text: "SoundTouch-Revive", Size: 11, Gray: 115, Height: 5},
+			{Kind: "text", Text: "Konfiguration", Size: 15, Height: 5},
+			{Kind: "rule", Thickness: 4, Height: 8},
+			{Kind: "text", Text: "https://" + ip, Size: 15, Height: 7, SlashZero: true},
+			{Kind: "text", Text: pw, Size: 15, SlashZero: true},
+		},
+		Countdown: &display.Countdown{Seconds: seconds, Thickness: 4},
+	}
+}
+
+// BootScreen zeigt nach dem Start Adresse und Sitzungspasswort an, sobald das Gerät eine IP hat.
+func (s *Server) BootScreen(ctx context.Context, seconds int) {
 	if s.Display == nil {
 		return
 	}
@@ -194,7 +210,7 @@ func (s *Server) BootIP(ctx context.Context, dur time.Duration) {
 		time.Sleep(3 * time.Second)
 	}
 	s.RestoreClock(ctx)
-	if dur <= 0 {
+	if seconds <= 0 {
 		return
 	}
 	deadline := time.Now().Add(3 * time.Minute)
@@ -203,16 +219,18 @@ func (s *Server) BootIP(ctx context.Context, dur time.Duration) {
 		if err == nil {
 			for _, i := range ifs {
 				if i.IPAddress != "" && (i.Name == "eth0" || i.Name == "wlan0") {
-					time.Sleep(3 * time.Second) // Bose-Startanzeige abschließen lassen
-					img, err := s.Fonts.Render(display.Text{Lines: []display.Line{
-						{Text: "IP-Adresse", Size: 15},
-						{Text: i.IPAddress, Size: 15},
-					}}, s.Display.FB.W, s.Display.FB.H)
+					pw := s.SessionPassword()
+					if pw == "" {
+						log.Printf("display: kein Sitzungspasswort")
+						return
+					}
+					l := BootLayout(i.IPAddress, pw, seconds)
+					img, err := s.Fonts.RenderLayout(l, s.Display.FB.W, s.Display.FB.H)
 					if err != nil {
 						log.Printf("display: %v", err)
 						return
 					}
-					s.ShowScene(display.Scene{Name: "boot-ip", Frames: []display.Frame{{Img: img}}, Total: dur})
+					s.ShowScene(display.Scene{Name: "boot", Frames: l.Countdown.Frames(img, false), Total: time.Duration(seconds) * time.Second})
 					return
 				}
 			}

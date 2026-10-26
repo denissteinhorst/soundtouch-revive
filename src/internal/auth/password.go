@@ -15,15 +15,15 @@ import (
 	"time"
 )
 
-// Alphabet ist alphanumerisch ohne leicht verwechselbare Zeichen (0/O, 1/l/I).
-const Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+// Alphabet des Sitzungspassworts: nur Ziffern (wird nach jedem Start im Display angezeigt).
+const Alphabet = "0123456789"
 
-// FormatRe beschreibt das Passwortformat XXXXX-XXXX-XXXXX.
-var FormatRe = regexp.MustCompile(`^[A-Za-z0-9]{5}-[A-Za-z0-9]{4}-[A-Za-z0-9]{5}$`)
+// FormatRe beschreibt das Passwortformat NNNN-NNNN.
+var FormatRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{4}$`)
 
-// Generate erzeugt ein Passwort im Format XXXXX-XXXX-XXXXX mit crypto/rand.
+// Generate erzeugt ein Sitzungspasswort im Format NNNN-NNNN mit crypto/rand.
 func Generate() (string, error) {
-	groups := []int{5, 4, 5}
+	groups := []int{4, 4}
 	out := make([]byte, 0, 16)
 	max := big.NewInt(int64(len(Alphabet)))
 	for gi, n := range groups {

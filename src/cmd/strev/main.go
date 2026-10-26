@@ -2,7 +2,7 @@
 //
 //	strev core          BMX/Orion, Stream-Proxy, Preset-Abgleich (root, 127.0.0.1:8181)
 //	strev web           HTTPS-Oberfläche (startet als root, bindet :443, läuft dann als nobody)
-//	strev passwd        neues Passwort für Weboberfläche und SSH (root), wird einmalig angezeigt
+//	strev passwd        neues Sitzungspasswort (Web + SSH) erzeugen und im Display anzeigen (über strev core)
 //	strev fingerprint   SHA-256-Fingerabdruck des HTTPS-Zertifikats
 //	strev display …     Text/Bild im Display anzeigen, Snapshot, löschen (über strev core)
 //	strev version
@@ -58,7 +58,7 @@ func main() {
 	case "web":
 		runWeb(os.Args[2:])
 	case "passwd":
-		runPasswd(os.Args[2:])
+		runDisplay([]string{"renew"})
 	case "fingerprint":
 		runFingerprint()
 	case "display":
@@ -74,7 +74,7 @@ func runCore(args []string) {
 	fs := flag.NewFlagSet("core", flag.ExitOnError)
 	cfgPath := fs.String("config", filepath.Join(baseDir, "data/config.json"), "Konfiguration")
 	iptables := fs.String("iptables", "/usr/sbin/iptables", "iptables (leer = keine Firewall-Steuerung)")
-	bootIP := fs.Duration("boot-ip", 60*time.Second, "IP-Adresse nach dem Start so lange im Display zeigen (0 = aus)")
+	bootSec := fs.Int("boot-screen", 60, "Boot-Bildschirm (Adresse + Sitzungspasswort) so viele Sekunden zeigen (0 = aus)")
 	_ = fs.Parse(args)
 
 	f := fw.New(*iptables)
@@ -83,6 +83,7 @@ func runCore(args []string) {
 	}
 	s := &core.Server{
 		Base:       "http://" + coreAddr,
+		BaseDir:    baseDir,
 		ConfigPath: *cfgPath,
 		Token:      auth.RandomToken(),
 		Bose:       bose.New("http://127.0.0.1:8090"),
@@ -114,7 +115,10 @@ func runCore(args []string) {
 		log.Fatalf("listen: %v", err)
 	}
 	go s.StartupSync(context.Background())
-	go s.BootIP(context.Background(), *bootIP)
+	if _, err := s.RenewSession(); err != nil {
+		log.Printf("session: %v", err)
+	}
+	go s.BootScreen(context.Background(), *bootSec)
 	go func() {
 		for range time.Tick(30 * time.Second) {
 			f.Resync()

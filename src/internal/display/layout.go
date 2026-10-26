@@ -20,6 +20,9 @@ type Element struct {
 	Thickness int     `json:"thickness,omitempty"` // rule: Linienstärke in px (Standard 2)
 	Inset     int     `json:"inset,omitempty"`     // rule: Abstand links/rechts in px (Standard 0 = volle Breite)
 	Height    int     `json:"height,omitempty"`    // space: Höhe in px; text/rule: Abstand nach unten (Standard 2)
+	Gray      int     `json:"gray,omitempty"`      // text/rule: Helligkeit 1–255 (Standard 255 = voll)
+	Bottom    bool    `json:"bottom,omitempty"`    // am unteren Rand verankern (über dem Countdown), statt von oben zu stapeln
+	SlashZero bool    `json:"slashZero,omitempty"` // text: Null mit Schrägstrich (wie im Terminal), gegen Verwechslung mit O
 }
 
 // Layout ist ein Bildschirm aus Elementen.
@@ -91,7 +94,7 @@ func (l Layout) Validate() error {
 		default:
 			return errors.New("Element: text, rule oder space")
 		}
-		if e.Height < 0 || e.Height > 100 || utf8.RuneCountInString(e.Text) > MaxLineLen {
+		if e.Height < 0 || e.Height > 100 || e.Gray < 0 || e.Gray > 255 || utf8.RuneCountInString(e.Text) > MaxLineLen {
 			return errors.New("Element ungültig")
 		}
 	}
@@ -107,6 +110,7 @@ func (l Layout) Validate() error {
 }
 
 type placed struct {
+	y      int // nur für am Rand verankerte Elemente
 	e      Element
 	face   font.Face
 	width  int
@@ -183,28 +187,116 @@ func (fs *Fonts) RenderLayout(l Layout, w, h int) (*image.Gray, error) {
 	case "bottom":
 		y = h - total - margin
 	}
+	// am unteren Rand verankerte Elemente: von unten nach oben, über einem ggf. vorhandenen Countdown
+	by := h - margin
+	if c := l.Countdown; c != nil {
+		t, b := c.Thickness, c.Bottom
+		if t == 0 {
+			t = 4
+		}
+		if b == 0 {
+			b = 2
+		}
+		by = h - b - t - 4
+	}
+	for i := len(ps) - 1; i >= 0; i-- {
+		if ps[i].e.Bottom {
+			by -= ps[i].h - gapOf(ps[i].e)
+			ps[i].y = by
+			by -= gapOf(ps[i].e)
+		}
+	}
 	for _, p := range ps {
+		if p.e.Bottom {
+			y0 := y
+			y = p.y
+			drawPlaced(img, p, y, w, h, fg, bg)
+			y = y0
+			continue
+		}
+		drawPlaced(img, p, y, w, h, fg, bg)
+		y += p.h
+	}
+	return img, nil
+}
+
+// layoutMargin ist der Rand links/rechts für Text.
+const layoutMargin = 2
+
+func gapOf(e Element) int {
+	if e.Kind != "space" && e.Height > 0 {
+		return e.Height
+	}
+	if e.Kind == "space" {
+		return 0
+	}
+	return 2
+}
+
+func drawPlaced(img *image.Gray, p placed, y, w, h int, fg, bg color.Gray) {
+	col := fg
+	if p.e.Gray > 0 {
+		// Helligkeit relativ zwischen Hintergrund und Vordergrund
+		col = color.Gray{Y: uint8(int(bg.Y) + (int(fg.Y)-int(bg.Y))*p.e.Gray/255)}
+	}
+	{
 		switch p.e.Kind {
 		case "text":
 			x := (w - p.width) / 2
 			switch p.e.Align {
 			case "left":
-				x = margin
+				x = layoutMargin
 			case "right":
-				x = w - p.width - margin
+				x = w - p.width - layoutMargin
 			}
-			d := &font.Drawer{Dst: img, Src: image.NewUniform(fg), Face: p.face, Dot: fixed.P(x, y+p.ascent)}
-			d.DrawString(p.e.Text)
+			d := &font.Drawer{Dst: img, Src: image.NewUniform(col), Face: p.face, Dot: fixed.P(x, y+p.ascent)}
+			if !p.e.SlashZero {
+				d.DrawString(p.e.Text)
+			} else {
+				zb, _ := font.BoundString(p.face, "0")
+				for _, r := range p.e.Text {
+					if r == '0' {
+						slashZero(img, d.Dot, zb, col)
+					}
+					d.DrawString(string(r))
+				}
+			}
 			p.face.Close()
 		case "rule":
 			inset := p.e.Inset
 			for yy := y; yy < y+p.e.Thickness && yy < h; yy++ {
 				for xx := inset; xx < w-inset; xx++ {
-					img.SetGray(xx, yy, fg)
+					img.SetGray(xx, yy, col)
 				}
 			}
 		}
-		y += p.h
 	}
-	return img, nil
+}
+
+// slashZero zeichnet einen Schrägstrich durch die Null an Position dot (Glyphenbox zb relativ zur Grundlinie).
+func slashZero(img *image.Gray, dot fixed.Point26_6, zb fixed.Rectangle26_6, col color.Gray) {
+	x0 := float64(dot.X+zb.Min.X) / 64
+	x1 := float64(dot.X+zb.Max.X) / 64
+	y0 := float64(dot.Y+zb.Min.Y) / 64 // oben
+	y1 := float64(dot.Y+zb.Max.Y) / 64 // unten
+	// innerhalb der Null: von unten links nach oben rechts, mit Abstand zum Rand
+	ax, ay := x0+(x1-x0)*0.22, y1-(y1-y0)*0.22
+	bx, by := x1-(x1-x0)*0.22, y0+(y1-y0)*0.22
+	steps := int((by-ay)*-2 + (bx-ax)*2 + 2)
+	if steps < 2 {
+		steps = 2
+	}
+	for i := 0; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		px, py := ax+(bx-ax)*t, ay+(by-ay)*t
+		// 1,5 px breit: Hauptpixel + halber Nachbar für gleichmäßige Stärke
+		plot(img, int(px), int(py), col)
+		plot(img, int(px+0.6), int(py), col)
+	}
+}
+
+func plot(img *image.Gray, x, y int, col color.Gray) {
+	if image.Pt(x, y).In(img.Rect) && img.GrayAt(x, y).Y < col.Y {
+		img.SetGray(x, y, col)
+	}
 }

@@ -48,34 +48,34 @@ func TestGenerateFormatAndDistribution(t *testing.T) {
 			}
 		}
 	}
-	// grober Chi-Quadrat-Test: 56 Freiheitsgrade, Grenze großzügig (p << 0.001)
-	exp := float64(n*14) / float64(len(Alphabet))
+	// grober Chi-Quadrat-Test: 9 Freiheitsgrade, Grenze großzügig (p << 0.001)
+	exp := float64(n*8) / float64(len(Alphabet))
 	chi := 0.0
 	for i := 0; i < len(Alphabet); i++ {
 		d := float64(counts[Alphabet[i]]) - exp
 		chi += d * d / exp
 	}
-	if chi > 110 {
+	if chi > 35 {
 		t.Errorf("Verteilung auffällig: chi²=%.1f", chi)
 	}
 }
 
 func TestRecordVerify(t *testing.T) {
-	r, err := NewRecord("AbCde-FgHj-KmNpQ", MinIter)
+	r, err := NewRecord("1234-5678", MinIter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Verify("AbCde-FgHj-KmNpQ") {
+	if !r.Verify("1234-5678") {
 		t.Error("richtiges Passwort abgelehnt")
 	}
-	for _, bad := range []string{"", "AbCde-FgHj-KmNpq", "AbCde-FgHj-KmNpQ ", "x"} {
+	for _, bad := range []string{"", "1234-5679", "1234-5678 ", "x"} {
 		if r.Verify(bad) {
 			t.Errorf("falsches Passwort %q akzeptiert", bad)
 		}
 	}
 	r2 := r
 	r2.Iter = 10
-	if r2.Verify("AbCde-FgHj-KmNpQ") {
+	if r2.Verify("1234-5678") {
 		t.Error("zu kleine Iterationszahl akzeptiert")
 	}
 }

@@ -15,7 +15,7 @@ import (
 	"soundtouch-revive/internal/config"
 )
 
-const testPW = "AbCde-FgHj-KmNpQ"
+const testPW = "1234-5678"
 
 type fakeCore struct {
 	srv  *httptest.Server
@@ -102,7 +102,16 @@ func login(t *testing.T, h http.Handler, pw string) (*httptest.ResponseRecorder,
 	if pre == nil {
 		t.Fatal("kein Pre-Session-Cookie")
 	}
-	w := do(h, "POST", "/login", url.Values{"csrf": {pre.Value}, "password": {pw}}, []*http.Cookie{pre}, nil)
+	f := url.Values{"csrf": {pre.Value}}
+	digits := strings.ReplaceAll(pw, "-", "")
+	if len(digits) == 8 && strings.Trim(digits, "0123456789") == "" {
+		for i := 0; i < 8; i++ {
+			f.Set("d"+string(rune('1'+i)), digits[i:i+1])
+		}
+	} else {
+		f.Set("password", pw)
+	}
+	w := do(h, "POST", "/login", f, []*http.Cookie{pre}, nil)
 	return w, cookie(w, cookieSID)
 }
 
@@ -136,8 +145,13 @@ func TestHeadersAndLoginCookie(t *testing.T) {
 	if c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
 		t.Errorf("Pre-Cookie-Attribute falsch: %+v", c)
 	}
-	if strings.Contains(w.Body.String(), "<script") {
-		t.Error("Seite enthält Skript")
+	// nur externes Skript vom eigenen Server, kein Inline-JavaScript (CSP script-src 'self')
+	body := w.Body.String()
+	if strings.Count(body, "<script") != 1 || !strings.Contains(body, `<script src="/static/login.js"></script>`) || strings.Contains(body, "onload=") || strings.Contains(body, "javascript:") {
+		t.Error("unerwartetes Skript auf der Login-Seite")
+	}
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self'") {
+		t.Error("CSP ohne script-src 'self'")
 	}
 }
 
@@ -169,7 +183,7 @@ func TestLoginFlowLockoutLogout(t *testing.T) {
 	}
 	// falsches Passwort → nach 5 Versuchen gesperrt
 	for i := 0; i < 5; i++ {
-		if w, _ := login(t, h, "falsch-falsch-falsch"); w.Code != 401 {
+		if w, _ := login(t, h, "1111-1111"); w.Code != 401 {
 			t.Fatalf("Fehlversuch %d: %d", i+1, w.Code)
 		}
 	}
@@ -255,5 +269,34 @@ func TestOutputEscaping(t *testing.T) {
 	w := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil)
 	if strings.Contains(w.Body.String(), `<b onmouseover`) || !strings.Contains(w.Body.String(), "&lt;b onmouseover=") {
 		t.Error("Wert aus core nicht HTML-escaped")
+	}
+}
+
+func TestLoginPasswordParsing(t *testing.T) {
+	mk := func(v url.Values) *http.Request {
+		r := httptest.NewRequest("POST", "/login", strings.NewReader(v.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.ParseForm()
+		return r
+	}
+	d := url.Values{}
+	for i, c := range "12345678" {
+		d.Set("d"+string(rune('1'+i)), string(c))
+	}
+	if got := loginPassword(mk(d)); got != "1234-5678" {
+		t.Errorf("Ziffernfelder: %q", got)
+	}
+	d.Set("d3", "x")
+	if got := loginPassword(mk(d)); got != "" {
+		t.Errorf("ungültige Ziffer akzeptiert: %q", got)
+	}
+	d.Set("d3", "33")
+	if got := loginPassword(mk(d)); got != "" {
+		t.Errorf("zwei Zeichen in einem Feld akzeptiert: %q", got)
+	}
+	for in, want := range map[string]string{"1234-5678": "1234-5678", "12345678": "1234-5678", " 1234-5678 ": "1234-5678", "1234-567": "", "abcd-efgh": "", "1234-5678; rm": ""} {
+		if got := loginPassword(mk(url.Values{"password": {in}})); got != want {
+			t.Errorf("password=%q: %q, erwartet %q", in, got, want)
+		}
 	}
 }

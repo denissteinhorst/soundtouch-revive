@@ -93,7 +93,7 @@ func (s *Server) Handler() http.Handler {
 func headers(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
-		hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		hd.Set("X-Frame-Options", "DENY")
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "same-origin") // nicht no-referrer: sonst senden Browser bei Formularen "Origin: null"
@@ -203,11 +203,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, fmt.Sprintf("Zu viele Fehlversuche. Bitte in %d Minuten erneut versuchen.", int(d.Minutes())+1))
 		return
 	}
-	pw := r.PostForm.Get("password")
+	pw := loginPassword(r)
 	start := time.Now()
 	s.loginMu.Lock() // PBKDF2 nacheinander, damit die CPU für die Wiedergabe frei bleibt
 	ok := false
-	if rec, err := auth.LoadRecord(s.AuthPath); err == nil && len(pw) <= 64 {
+	if rec, err := auth.LoadRecord(s.AuthPath); err == nil && pw != "" {
 		ok = rec.Verify(pw)
 	}
 	s.loginMu.Unlock()
@@ -233,6 +233,34 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, ss *auth.Session
 	s.Sessions.Delete(ss.ID)
 	setCookie(w, cookieSID, "", -1)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// loginPassword setzt das Passwort aus den 8 Ziffernfeldern zusammen (d1–d8 → NNNN-NNNN).
+// Ohne JavaScript bzw. für Skripte ist auch ein Feld "password" (NNNN-NNNN oder NNNNNNNN) erlaubt.
+func loginPassword(r *http.Request) string {
+	var b strings.Builder
+	for i := 1; i <= 8; i++ {
+		v := r.PostForm.Get("d" + strconv.Itoa(i))
+		if len(v) != 1 || v[0] < '0' || v[0] > '9' {
+			b.Reset()
+			break
+		}
+		b.WriteString(v)
+		if i == 4 {
+			b.WriteByte('-')
+		}
+	}
+	if b.Len() == 9 {
+		return b.String()
+	}
+	pw := strings.TrimSpace(r.PostForm.Get("password"))
+	if len(pw) == 8 && strings.Trim(pw, "0123456789") == "" {
+		pw = pw[:4] + "-" + pw[4:]
+	}
+	if !auth.FormatRe.MatchString(pw) {
+		return ""
+	}
+	return pw
 }
 
 // --- Aufrufe an core ---
@@ -496,7 +524,7 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		}
 		s.scanMu.Unlock()
 	}
-	pw := r.PostForm.Get("password")
+	pw := loginPassword(r)
 	data := map[string]any{}
 	var verr error
 	for _, e := range []error{validate.SSID(ssid), validate.Security(sec), validate.WifiPassword(pw, sec)} {

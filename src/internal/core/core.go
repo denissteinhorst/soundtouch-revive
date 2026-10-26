@@ -30,6 +30,7 @@ import (
 // Server hält den Zustand von strev core.
 type Server struct {
 	Base       string // z. B. http://127.0.0.1:8181
+	BaseDir    string // /mnt/nv/strev
 	ConfigPath string
 	Token      string
 	Bose       *bose.Client
@@ -48,6 +49,8 @@ type Server struct {
 
 	resMu      sync.Mutex
 	wifiResult WifiResult
+
+	sess session
 }
 
 // WifiResult ist das Ergebnis des letzten WLAN-Tests.
@@ -119,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /internal/wifi/connect", s.auth(s.wifiConnect))
 	m.HandleFunc("GET /internal/wifi/status", s.auth(s.wifiStatus))
 	m.HandleFunc("GET /internal/wifi/result", s.auth(s.wifiResultGet))
+	m.HandleFunc("POST /internal/session/renew", s.auth(s.sessionRenew))
 	s.DisplayRoutes(m)
 
 	// Alles andere (marge, stats, updates, unbekannte Pfade): schnelle 404, damit BoseApp nicht wartet.

@@ -37,3 +37,7 @@ tr.active td { font-weight:600; }
 code { font-size:.9em; }
 footer { text-align:center; padding:1rem; }
 input.masked { -webkit-text-security: disc; text-security: disc; }
+.code { display:flex; align-items:center; gap:.35rem; flex-wrap:nowrap; margin:.4rem 0; }
+.code input.digit { width:2.4rem; height:3rem; padding:0; text-align:center; font-size:1.5rem; font-variant-numeric:tabular-nums; }
+.code .dash { font-size:1.5rem; padding:0 .15rem; color:var(--muted); }
+@media (max-width: 380px) { .code input.digit { width:2rem; height:2.6rem; font-size:1.25rem; } .code { gap:.2rem; } }

@@ -96,6 +96,9 @@ func runDisplay(args []string) {
 		}
 	case "clear":
 		call(http.MethodPost, "/internal/display/clear", "", nil)
+	case "renew":
+		call(http.MethodPost, "/internal/session/renew", "", nil)
+		fmt.Println("Neues Sitzungspasswort gesetzt – es wird jetzt 60 s im Display angezeigt.")
 	default:
 		log.Fatalf("unbekannt: %s", args[0])
 	}

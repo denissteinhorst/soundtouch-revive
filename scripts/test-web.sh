@@ -28,7 +28,8 @@ curl -skI "$U/login" > "$T/h"
 for h in "content-security-policy: default-src 'none'" "x-frame-options: DENY" "x-content-type-options: nosniff" "referrer-policy: same-origin" "cache-control: no-store"; do
   check "Header $h" "grep -qi \"^$h\" $T/h"
 done
-check "Seite ohne <script>" "! curl -sk $U/login | grep -qi '<script'"
+check "nur externes Skript, kein Inline-JS" "[[ \$(curl -sk $U/login | grep -ci '<script') == 1 ]] && curl -sk $U/login | grep -q '<script src=\"/static/login.js\"></script>'"
+check "CSP script-src 'self'" "grep -qi \"script-src 'self'\" $T/h"
 
 echo "== Zugriff ohne Anmeldung"
 check "/presets → Login" "[[ \$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' $U/presets) == '303 $U/login' ]]"
@@ -110,7 +111,7 @@ if [[ "${1:-}" == "--lockout" ]]; then
   echo "== Sperre nach Fehlversuchen (dieser Rechner ist danach 5 min gesperrt)"
   for i in 1 2 3 4 5; do
     curl -sk -c "$T/c2" "$U/login" > "$T/l"; C2=$(grep -o 'name="csrf" value="[^"]*"' "$T/l" | sed 's/.*value="//; s/"$//')
-    c=$(curl -sk -b "$T/c2" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$C2" --data-urlencode "password=falsch-$i" "$U/login")
+    c=$(curl -sk -b "$T/c2" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$C2" --data-urlencode "password=0000-000$i" "$U/login")
     check "Fehlversuch $i → 401" "[[ $c == 401 ]]"
   done
   curl -sk -c "$T/c2" "$U/login" > "$T/l"; C2=$(grep -o 'name="csrf" value="[^"]*"' "$T/l" | sed 's/.*value="//; s/"$//')
