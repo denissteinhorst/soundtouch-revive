@@ -82,6 +82,52 @@ func (o *Overlay) Running() bool {
 	return o.cancel != nil
 }
 
+// WaitBlank wartet (nur lesend, alle 200 ms), bis das Display schwarz ist.
+func (o *Overlay) WaitBlank(max time.Duration) bool {
+	end := time.Now().Add(max)
+	for time.Now().Before(end) {
+		if img, err := o.FB.Read(); err == nil {
+			blank := true
+			for _, v := range img.Pix {
+				if v > 30 {
+					blank = false
+					break
+				}
+			}
+			if blank {
+				return true
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
+}
+
+// guard prüft einmal pro Sekunde (nur lesend), ob Bose über unser Bild gezeichnet hat. Dann wird
+// gewartet, bis Bose fertig ist (300 ms unverändert), und unser Bild einmal neu geschrieben –
+// nie während einer laufenden Bose-Übertragung und höchstens einmal pro Sekunde.
+func (o *Overlay) guard(ctx context.Context, img *image.Gray) {
+	same, err := o.FB.Matches(img)
+	if err != nil || same {
+		return
+	}
+	a, err := o.FB.Read()
+	if err != nil {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(300 * time.Millisecond):
+	}
+	b, err := o.FB.Read()
+	if err != nil || !Equal(a, b) {
+		return // Bose zeichnet noch – nächste Sekunde erneut prüfen
+	}
+	log.Printf("display: Bose hat gezeichnet, Bild erneut geschrieben")
+	_ = o.FB.Write(img)
+}
+
 func (o *Overlay) run(ctx context.Context, s Scene) {
 	if s.OnDone != nil {
 		defer s.OnDone()
@@ -119,12 +165,16 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 				until = t
 			}
 		}
-		timer := time.NewTimer(time.Until(until))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
+		for time.Now().Before(until) {
+			wait := min(time.Second, time.Until(until))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			if time.Until(until) > 400*time.Millisecond {
+				o.guard(ctx, f.Img)
+			}
 		}
 		if !time.Now().Before(end) {
 			return
@@ -132,10 +182,14 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 		i++
 		if i >= len(s.Frames) {
 			if !s.Loop {
-				// letztes Bild stehen lassen, ohne erneut zu schreiben
-				select {
-				case <-ctx.Done():
-				case <-time.After(time.Until(end)):
+				// letztes Bild bis zum Ende stehen lassen (mit Wächter)
+				for time.Now().Before(end) {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(min(time.Second, time.Until(end))):
+					}
+					o.guard(ctx, f.Img)
 				}
 				return
 			}

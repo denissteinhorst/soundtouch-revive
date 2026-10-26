@@ -52,7 +52,11 @@ func (s *Server) ShowScene(sc display.Scene) {
 			log.Printf("display: Bose-Uhr abschalten: %v", err)
 			return
 		}
-		time.Sleep(1500 * time.Millisecond) // Bose zeichnet einmal leer, danach ist Ruhe
+		// Bose wechselt nach StandbyNoClock und zeichnet dann einen schwarzen „Off screen“ – erst danach schreiben
+		if !s.Display.WaitBlank(10 * time.Second) {
+			log.Printf("display: Bose hat das Display nicht geleert, schreibe trotzdem")
+		}
+		time.Sleep(time.Second)
 	}
 	stopWatch := make(chan struct{})
 	sc.Restore = false

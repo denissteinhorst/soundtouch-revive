@@ -63,24 +63,29 @@ func TestOverlayWritesOnlyOnFrameChange(t *testing.T) {
 		ov.Pix[i] = 200
 	}
 	done := make(chan struct{})
-	o.Show(Scene{Name: "t", Frames: []Frame{{Img: ov}}, Total: 300 * time.Millisecond, Restore: true, OnDone: func() { close(done) }})
+	o.Show(Scene{Name: "t", Frames: []Frame{{Img: ov}}, Total: 2500 * time.Millisecond, Restore: true, OnDone: func() { close(done) }})
 	time.Sleep(50 * time.Millisecond)
 	cur, _ := fb.Read()
 	if !Equal(cur, ov) {
 		t.Fatal("Overlay nicht angezeigt")
 	}
-	// Bose zeichnet neu → wird NICHT überschrieben (kein Gegen-Schreiben mehr)
+	// Bose zeichnet neu → nicht sofort überschrieben (frühestens nach Ruhe und höchstens 1×/s)
 	bose2 := fb.Blank()
 	bose2.Pix[1] = 9
 	fb.Write(bose2)
 	time.Sleep(100 * time.Millisecond)
 	cur, _ = fb.Read()
 	if !Equal(cur, bose2) {
-		t.Fatal("Overlay hat gegen die Bose-Neuzeichnung angeschrieben")
+		t.Fatal("Overlay hat sofort gegen die Bose-Neuzeichnung angeschrieben")
+	}
+	time.Sleep(1500 * time.Millisecond) // Wächter (1 s + 300 ms Ruhe) schreibt unser Bild wieder
+	cur, _ = fb.Read()
+	if !Equal(cur, ov) {
+		t.Fatal("Wächter hat das Bild nach Bose-Ruhe nicht wiederhergestellt")
 	}
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("OnDone nicht aufgerufen")
 	}
 	cur, _ = fb.Read()
