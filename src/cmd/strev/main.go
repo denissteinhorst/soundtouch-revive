@@ -115,10 +115,14 @@ func runCore(args []string) {
 		log.Fatalf("listen: %v", err)
 	}
 	go s.StartupSync(context.Background())
-	if _, err := s.RenewSession(); err != nil {
-		log.Printf("session: %v", err)
+	if s.ResumeSession() {
+		go s.BootScreen(context.Background(), 0) // nur Uhr-Wiederherstellung, kein erneuter Boot-Bildschirm
+	} else {
+		if _, err := s.RenewSession(); err != nil {
+			log.Printf("session: %v", err)
+		}
+		go s.BootScreen(context.Background(), *bootSec)
 	}
-	go s.BootScreen(context.Background(), *bootSec)
 	go func() {
 		for range time.Tick(30 * time.Second) {
 			f.Resync()

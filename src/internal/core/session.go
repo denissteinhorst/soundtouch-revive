@@ -29,6 +29,31 @@ type session struct {
 // AuthPath, ShadowPath, OrigShadow: Pfade unter BaseDir.
 func (s *Server) authPath() string { return filepath.Join(s.BaseDir, "data/auth.json") }
 
+// SessionFile hält das Sitzungspasswort im RAM (tmpfs, 0600 root), damit ein Neustart von core
+// (z. B. beim Einspielen einer neuen Version) das Passwort nicht ändert. Beim Geräteneustart ist
+// die Datei weg, und es wird ein neues Passwort erzeugt.
+const SessionFile = "/var/volatile/strev/session"
+
+// ResumeSession übernimmt ein Sitzungspasswort aus SessionFile. true = übernommen.
+func (s *Server) ResumeSession() bool {
+	b, err := os.ReadFile(SessionFile)
+	if err != nil {
+		return false
+	}
+	pw := string(b)
+	if !auth.FormatRe.MatchString(pw) {
+		return false
+	}
+	if rec, err := auth.LoadRecord(s.authPath()); err != nil || !rec.Verify(pw) {
+		return false
+	}
+	s.sess.mu.Lock()
+	s.sess.pw = pw
+	s.sess.mu.Unlock()
+	log.Printf("session: Sitzungspasswort übernommen (gleicher Gerätestart)")
+	return true
+}
+
 // SessionPassword liefert das aktuelle Sitzungspasswort (nur für die Anzeige).
 func (s *Server) SessionPassword() string {
 	s.sess.mu.Lock()
@@ -54,6 +79,9 @@ func (s *Server) RenewSession() (string, error) {
 		_ = os.Chown(s.authPath(), 0, nogroup)
 		_ = os.Chmod(filepath.Dir(s.authPath()), 0o750)
 		_ = os.Chown(filepath.Dir(s.authPath()), 0, nogroup)
+	}
+	if err := config.WriteAtomic(SessionFile, []byte(pw), 0o600); err != nil {
+		log.Printf("session: %v", err)
 	}
 	s.sess.mu.Lock()
 	s.sess.pw = pw

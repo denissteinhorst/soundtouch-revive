@@ -243,3 +243,5 @@ func Clone(a *image.Gray) *image.Gray {
 	draw.Draw(c, a.Rect, a, a.Rect.Min, draw.Src)
 	return c
 }
+
+func grayOf(v uint8) image.Image { return image.NewUniform(color.Gray{Y: v}) }

@@ -26,6 +26,7 @@ func (s *Server) DisplayRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /internal/display/text", s.auth(s.displayText))
 	m.HandleFunc("POST /internal/display/png", s.auth(s.displayPNG))
 	m.HandleFunc("POST /internal/display/layout", s.auth(s.displayLayout))
+	m.HandleFunc("POST /internal/display/effect", s.auth(s.displayEffect))
 	m.HandleFunc("GET /internal/display/snapshot", s.auth(s.displaySnapshot))
 	m.HandleFunc("POST /internal/display/clear", s.auth(func(w http.ResponseWriter, r *http.Request) {
 		s.Display.Stop()
@@ -155,6 +156,35 @@ func (s *Server) displayLayout(w http.ResponseWriter, r *http.Request) {
 		s.ShowScene(display.Scene{Name: "layout", Frames: c.Frames(img, req.Layout.Invert), Total: time.Duration(c.Seconds) * time.Second})
 	} else {
 		s.ShowScene(display.Scene{Name: "layout", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) displayEffect(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name    string `json:"name"`
+		Seconds int    `json:"seconds"`
+		FPS     int    `json:"fps"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ungültige Anfrage"})
+		return
+	}
+	switch req.Name {
+	case "matrix":
+		frames, err := s.Fonts.MatrixFrames(s.Display.FB.W, s.Display.FB.H, req.Seconds, req.FPS)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		var total time.Duration
+		for _, f := range frames {
+			total += f.Dur
+		}
+		s.ShowScene(display.Scene{Name: "matrix", Frames: frames, Total: total})
+	default:
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "unbekannter Effekt (verfügbar: matrix)"})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
