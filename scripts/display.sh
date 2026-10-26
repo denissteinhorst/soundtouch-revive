@@ -1,0 +1,24 @@
+#!/bin/bash
+# Display-Helfer vom Mac aus (Wartungs-Stick muss stecken; Passwort per scripts/askpass.sh oder Eingabe).
+#   scripts/display.sh text [-s Sek] [-size px] [-valign top|center|bottom] [-invert] "Zeile 1" ["Zeile 2" …]
+#   scripts/display.sh png [-s Sek] bild.png       (beliebige Größe, wird auf 128×100 Graustufen eingepasst)
+#   scripts/display.sh snapshot [ziel.png]          (aktuellen Displayinhalt holen, Standard: display.png)
+#   scripts/display.sh clear
+set -euo pipefail
+cd "$(dirname "$0")/.."
+S() { ssh -F scripts/ssh_config soundtouch "$@"; }
+q() { printf '%q ' "$@"; }
+case "${1:-}" in
+  text) shift; S "/mnt/nv/strev/bin/strev display text $(q "$@")" ;;
+  png)
+    shift; args=(); while [[ $# -gt 1 ]]; do args+=("$1"); shift; done
+    [[ -f "${1:-}" ]] || { echo "Bild fehlt"; exit 1; }
+    scp -O -q -F scripts/ssh_config "$1" soundtouch:/tmp/strev-display.png
+    S "/mnt/nv/strev/bin/strev display png $(q "${args[@]+"${args[@]}"}") /tmp/strev-display.png; rm -f /tmp/strev-display.png" ;;
+  snapshot)
+    out="${2:-display.png}"
+    S '/mnt/nv/strev/bin/strev display snapshot /tmp/strev-snap.png && cat /tmp/strev-snap.png && rm -f /tmp/strev-snap.png' > "$out"
+    echo "gespeichert: $out" ;;
+  clear) S /mnt/nv/strev/bin/strev display clear ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
+esac

@@ -21,6 +21,7 @@ import (
 	"soundtouch-revive/internal/bmx"
 	"soundtouch-revive/internal/bose"
 	"soundtouch-revive/internal/config"
+	"soundtouch-revive/internal/display"
 	"soundtouch-revive/internal/proxy"
 	"soundtouch-revive/internal/validate"
 	"soundtouch-revive/internal/wifi"
@@ -34,6 +35,8 @@ type Server struct {
 	Bose       *bose.Client
 	Proxy      *proxy.Proxy
 	WiFi       *wifi.Scanner
+	Display    *display.Overlay // nil, wenn kein Framebuffer vorhanden ist
+	Fonts      *display.Fonts
 
 	mu  sync.RWMutex
 	cfg config.Config
@@ -114,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /internal/wifi/connect", s.auth(s.wifiConnect))
 	m.HandleFunc("GET /internal/wifi/status", s.auth(s.wifiStatus))
 	m.HandleFunc("GET /internal/wifi/result", s.auth(s.wifiResultGet))
+	s.DisplayRoutes(m)
 
 	// Alles andere (marge, stats, updates, unbekannte Pfade): schnelle 404, damit BoseApp nicht wartet.
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

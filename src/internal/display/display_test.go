@@ -1,0 +1,111 @@
+package display
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func testFB(t *testing.T) *FB {
+	p := filepath.Join(t.TempDir(), "fb")
+	os.WriteFile(p, make([]byte, 128*100), 0o600)
+	return &FB{Path: p, W: 128, H: 100}
+}
+
+func lit(img *image.Gray) int {
+	n := 0
+	for _, v := range img.Pix {
+		if v > 128 {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRenderFitsLongestIP(t *testing.T) {
+	fs, err := LoadFonts("/nicht/vorhanden.ttf") // Fallback-Schrift
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := fs.Render(Text{Lines: []Line{{Text: "IP-Adresse"}, {Text: "255.255.255.255"}}}, 128, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lit(img) < 100 {
+		t.Fatal("kaum Pixel gezeichnet")
+	}
+	for y := 0; y < 100; y++ { // linke und rechte Randspalte frei → nichts abgeschnitten
+		if img.GrayAt(0, y).Y > 64 || img.GrayAt(127, y).Y > 64 {
+			t.Fatalf("Text berührt den Rand (Zeile %d)", y)
+		}
+	}
+	if _, err := fs.Render(Text{Lines: []Line{{Text: "a\nb"}}}, 128, 100); err == nil {
+		t.Error("Steuerzeichen akzeptiert")
+	}
+	if _, err := fs.Render(Text{Lines: make([]Line, 7)}, 128, 100); err == nil {
+		t.Error("zu viele Zeilen akzeptiert")
+	}
+}
+
+func TestOverlayRestoresAndCovers(t *testing.T) {
+	fb := testFB(t)
+	bose := fb.Blank()
+	bose.Pix[0] = 7
+	fb.Write(bose)
+	o := NewOverlay(fb)
+	o.Tick = 10 * time.Millisecond
+	ov := fb.Blank()
+	for i := range ov.Pix {
+		ov.Pix[i] = 200
+	}
+	o.Show(Scene{Name: "t", Frames: []Frame{{Img: ov}}, Total: 300 * time.Millisecond})
+	time.Sleep(50 * time.Millisecond)
+	cur, _ := fb.Read()
+	if !Equal(cur, ov) {
+		t.Fatal("Overlay nicht angezeigt")
+	}
+	// Bose zeichnet neu → wird überdeckt und gemerkt
+	bose2 := fb.Blank()
+	bose2.Pix[1] = 9
+	fb.Write(bose2)
+	time.Sleep(50 * time.Millisecond)
+	cur, _ = fb.Read()
+	if !Equal(cur, ov) {
+		t.Fatal("Bose-Neuzeichnung nicht überdeckt")
+	}
+	time.Sleep(400 * time.Millisecond)
+	cur, _ = fb.Read()
+	if !Equal(cur, bose2) {
+		t.Fatal("letzter Bose-Inhalt nicht wiederhergestellt")
+	}
+	if o.Running() {
+		// Running bleibt gesetzt, bis Stop/Show aufgerufen wird; Stop muss sofort zurückkehren
+		o.Stop()
+	}
+}
+
+func TestFromPNG(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 256, 100))
+	for x := 0; x < 256; x++ {
+		for y := 0; y < 100; y++ {
+			src.Set(x, y, color.RGBA{255, 255, 255, 255})
+		}
+	}
+	var buf bytes.Buffer
+	png.Encode(&buf, src)
+	img, err := FromPNG(&buf, 128, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Rect.Dx() != 128 || img.GrayAt(64, 50).Y < 250 || img.GrayAt(64, 10).Y != 0 {
+		t.Errorf("Skalierung falsch: %v %v", img.GrayAt(64, 50), img.GrayAt(64, 10))
+	}
+	if _, err := FromPNG(bytes.NewReader([]byte("kein png")), 128, 100); err == nil {
+		t.Error("ungültiges PNG akzeptiert")
+	}
+}

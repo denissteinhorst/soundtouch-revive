@@ -4,6 +4,7 @@
 //	strev web           HTTPS-Oberfläche (startet als root, bindet :443, läuft dann als nobody)
 //	strev passwd        neues Passwort für Weboberfläche und SSH (root), wird einmalig angezeigt
 //	strev fingerprint   SHA-256-Fingerabdruck des HTTPS-Zertifikats
+//	strev display …     Text/Bild im Display anzeigen, Snapshot, löschen (über strev core)
 //	strev version
 package main
 
@@ -24,6 +25,7 @@ import (
 	"soundtouch-revive/internal/bose"
 	"soundtouch-revive/internal/cacerts"
 	"soundtouch-revive/internal/core"
+	"soundtouch-revive/internal/display"
 	"soundtouch-revive/internal/fw"
 	"soundtouch-revive/internal/proxy"
 	"soundtouch-revive/internal/web"
@@ -41,7 +43,7 @@ const (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: strev core|web|passwd|fingerprint|version")
+	fmt.Fprintln(os.Stderr, "Aufruf: strev core|web|passwd|fingerprint|display|version")
 	os.Exit(2)
 }
 
@@ -59,6 +61,8 @@ func main() {
 		runPasswd(os.Args[2:])
 	case "fingerprint":
 		runFingerprint()
+	case "display":
+		runDisplay(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	default:
@@ -70,6 +74,7 @@ func runCore(args []string) {
 	fs := flag.NewFlagSet("core", flag.ExitOnError)
 	cfgPath := fs.String("config", filepath.Join(baseDir, "data/config.json"), "Konfiguration")
 	iptables := fs.String("iptables", "/usr/sbin/iptables", "iptables (leer = keine Firewall-Steuerung)")
+	bootIP := fs.Duration("boot-ip", 60*time.Second, "IP-Adresse nach dem Start so lange im Display zeigen (0 = aus)")
 	_ = fs.Parse(args)
 
 	f := fw.New(*iptables)
@@ -87,6 +92,15 @@ func runCore(args []string) {
 	if err := s.Load(); err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	if fb, err := display.OpenFB("/dev/fb0", "/sys/class/graphics/fb0"); err == nil {
+		s.Display = display.NewOverlay(fb)
+		if s.Fonts, err = display.LoadFonts(display.DeviceFont); err != nil {
+			log.Printf("display: Schrift: %v", err)
+			s.Display = nil
+		}
+	} else {
+		log.Printf("display: kein Framebuffer: %v", err)
+	}
 	if err := core.WriteToken(tokenPath, s.Token); err != nil {
 		log.Fatalf("token: %v", err)
 	}
@@ -95,6 +109,7 @@ func runCore(args []string) {
 		log.Fatalf("listen: %v", err)
 	}
 	go s.StartupSync(context.Background())
+	go s.BootIP(context.Background(), *bootIP)
 	go func() {
 		for range time.Tick(30 * time.Second) {
 			f.Resync()
