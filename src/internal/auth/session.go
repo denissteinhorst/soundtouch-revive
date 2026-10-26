@@ -15,6 +15,7 @@ type Session struct {
 	Created  time.Time
 	LastSeen time.Time
 	flash    [2]string // Info, Fehler: Meldung für die nächste Seite (Post/Redirect/Get)
+	refresh  int       // automatisches Neuladen der nächsten Seite (Sekunden)
 }
 
 // Sessions speichert Sitzungen nur im Speicher (nach einem Neustart neu anmelden).
@@ -95,6 +96,27 @@ func (s *Sessions) PopFlash(id string) (info, errMsg string) {
 		ss.flash = [2]string{}
 	}
 	return
+}
+
+// SetRefresh lässt die nächste Seite nach n Sekunden automatisch neu laden.
+func (s *Sessions) SetRefresh(id string, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ss, ok := s.m[id]; ok {
+		ss.refresh = n
+	}
+}
+
+// PopRefresh liefert und löscht den Wert.
+func (s *Sessions) PopRefresh(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ss, ok := s.m[id]; ok {
+		n := ss.refresh
+		ss.refresh = 0
+		return n
+	}
+	return 0
 }
 
 // Delete beendet eine Sitzung.

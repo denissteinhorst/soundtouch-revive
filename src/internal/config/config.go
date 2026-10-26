@@ -25,15 +25,15 @@ type Config struct {
 	Presets [Slots]Preset `json:"presets"`
 }
 
-// Defaults ist die Standardbelegung (offizielle Stream-Adressen, geprüft am 26.10.2026).
+// Defaults ist die Standardbelegung (offizielle Stream-Adressen der Sender, geprüft am 26.10.2026).
 func Defaults() Config {
 	return Config{Version: 1, Presets: [Slots]Preset{
-		{"Radio Duisburg", "https://frontend.streamonkey.net/wf-radioduisburg/stream/mp3"},
-		{"Radio Oberhausen", "https://frontend.streamonkey.net/wf-radiooberhausen/stream/mp3"},
-		{"Radio Hamburg", "https://rhh.streamabc.net/rhh-rhhlive-mp3-192-9338172"},
+		{"Radio Duisburg", "https://stream.lokalradio.nrw/444zbw3"},
+		{"Radio Oberhausen", "https://stream.lokalradio.nrw/444zcvj"},
+		{"Radio Hamburg", "https://stream.radiohamburg.de/live/mp3-192/linkradiohamburg/"},
 		{"1LIVE", "https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3"},
-		{"1LIVE diggi", "https://wdr-1live-diggi.icecastssl.wdr.de/wdr/1live/diggi/mp3/128/stream.mp3"},
-		{"Simulator Radio", "https://simulatorradio.stream/320"},
+		{"1LIVE DIGGI", "https://wdr-1live-diggi.icecastssl.wdr.de/wdr/1live/diggi/mp3/128/stream.mp3"},
+		{"Simulator Radio", "https://simulatorradio.stream/stream.mp3"},
 	}}
 }
 

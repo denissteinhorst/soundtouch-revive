@@ -440,6 +440,9 @@ func (s *Server) wlanData(r *http.Request, ss *auth.Session) map[string]any {
 	}
 	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/result", nil, &wr); err == nil && (wr.Running || wr.Done) {
 		data["WifiResult"] = wr
+		if wr.Running {
+			data["Refresh"] = 10
+		}
 	}
 	s.scanMu.Lock()
 	data["Networks"] = s.lastScan
@@ -451,6 +454,9 @@ func (s *Server) wlanPage(w http.ResponseWriter, r *http.Request, ss *auth.Sessi
 	data := s.wlanData(r, ss)
 	if info, e := s.Sessions.PopFlash(ss.ID); info != "" || e != "" {
 		data["Info"], data["Error"] = info, e
+	}
+	if n := s.Sessions.PopRefresh(ss.ID); n > 0 {
+		data["Refresh"] = n
 	}
 	s.render(w, "wlan.html", data)
 }
@@ -515,6 +521,7 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		s.Sessions.SetFlash(ss.ID, "", "Test fehlgeschlagen: "+err.Error())
 	case res.OK:
 		s.Sessions.SetFlash(ss.ID, res.Message, "")
+		s.Sessions.SetRefresh(ss.ID, 80) // nächste Seite lädt sich nach dem LAN-Ausfall selbst neu
 	default:
 		s.Sessions.SetFlash(ss.ID, "", res.Message)
 	}

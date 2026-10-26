@@ -14,7 +14,7 @@
 {{with .WifiResult}}
 <section class="card">
   <h2>Letzter WLAN-Test</h2>
-  {{if .Running}}<p class="msg">Der Test für „{{.SSID}}“ läuft noch. Bitte in einigen Sekunden neu laden.</p>
+  {{if .Running}}<p class="msg">Der Test für „{{.SSID}}“ läuft (ca. 1 Minute). LAN ist dabei kurz getrennt – diese Seite lädt sich danach automatisch neu.</p>
   {{else}}<p class="msg {{if .OK}}ok{{else}}err{{end}}">„{{.SSID}}“: {{.Message}}</p>{{end}}
 </section>
 {{end}}
@@ -45,9 +45,9 @@
       {{range .Securities}}<option value="{{.}}">{{.}}</option>{{end}}
     </select>
     <label for="wpw">WLAN-Passwort</label>
-    <input id="wpw" name="password" type="password" maxlength="64" autocomplete="off">
+    <input id="wpw" name="password" type="text" class="masked" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true">
     <button type="submit" class="primary">Verbinden &amp; testen</button>
-    <p class="hint">Der Test dauert etwa eine Minute und unterbricht eine laufende Wiedergabe. Weil die Bose-Firmware bei gestecktem LAN-Kabel keine WLAN-Profile speichert, wird LAN dafür kurz abgeschaltet – die Oberfläche ist dann eine Minute lang nicht erreichbar. Danach die Seite neu laden. Nur bei Erfolg wird das WLAN gespeichert.</p>
+    <p class="hint">Der Test dauert etwa eine Minute und unterbricht eine laufende Wiedergabe. Weil die Bose-Firmware bei gestecktem LAN-Kabel keine WLAN-Profile speichert, wird LAN dafür kurz abgeschaltet – die Oberfläche ist dann etwa eine Minute nicht erreichbar und lädt sich danach selbst neu. Nur bei Erfolg wird das WLAN gespeichert.</p>
   </form>
 </section>
 {{template "foot" .}}

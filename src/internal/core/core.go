@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -353,7 +352,7 @@ func (s *Server) wifiConnect(w http.ResponseWriter, r *http.Request) {
 		s.runWifiTest(req.SSID, req.Password, req.Security)
 	}()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": true,
-		"message": "Der Test läuft (ca. 1 Minute). Währenddessen ist die Oberfläche über LAN nicht erreichbar. Danach diese Seite neu laden."})
+		"message": "Der Test läuft (ca. 1 Minute). Währenddessen ist die Oberfläche über LAN nicht erreichbar, die Seite lädt sich danach selbst neu."})
 }
 
 func (s *Server) setWifiResult(r WifiResult) {
@@ -378,31 +377,41 @@ func (s *Server) runWifiTest(ssid, password, security string) {
 		}
 	}
 	if ethDown {
+		// NetManager schaltet eth0 nach ~2 s selbst wieder ein (Auto-Umschaltung), daher während
+		// des ganzen Tests im Abstand von 300 ms erneut abschalten; danach garantiert wieder ein.
 		_ = os.WriteFile(WifiTestMarker, []byte(time.Now().Format(time.RFC3339)), 0o644)
+		stop := make(chan struct{})
+		var once sync.Once
 		up := func() {
-			if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "up").CombinedOutput(); err != nil {
-				log.Printf("wifi: eth0 up: %v %s", err, out)
-			}
-			os.Remove(WifiTestMarker)
-			log.Printf("wifi: eth0 wieder eingeschaltet")
+			once.Do(func() {
+				close(stop)
+				time.Sleep(500 * time.Millisecond)
+				if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "up").CombinedOutput(); err != nil {
+					log.Printf("wifi: eth0 up: %v %s", err, out)
+				}
+				os.Remove(WifiTestMarker)
+				log.Printf("wifi: eth0 wieder eingeschaltet")
+			})
 		}
 		safety := time.AfterFunc(120*time.Second, up)
 		defer func() { safety.Stop(); up() }()
+		go func() {
+			t := time.NewTicker(300 * time.Millisecond)
+			defer t.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-t.C:
+					_ = exec.Command(s.ipBin(), "link", "set", "eth0", "down").Run()
+				}
+			}
+		}()
 		log.Printf("wifi: eth0 für den Test abgeschaltet")
-		if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "down").CombinedOutput(); err != nil {
-			log.Printf("wifi: eth0 down: %v %s", err, out)
-		}
 		s.waitEthDisconnected(ctx)
 	}
 	log.Printf("wifi: teste Profil (SSID-Länge %d)", len(ssid))
 	err := s.Bose.AddWirelessProfile(ctx, ssid, password, security)
-	var ae *bose.APIError
-	if ethDown && errors.As(err, &ae) && strings.Contains(ae.Text, "ETHERNET_PLUGGED_IN") {
-		log.Printf("wifi: Firmware meldet noch LAN, zweiter Versuch")
-		time.Sleep(5 * time.Second)
-		s.waitEthDisconnected(ctx)
-		err = s.Bose.AddWirelessProfile(ctx, ssid, password, security)
-	}
 	res := WifiResult{Done: true, SSID: ssid, Finished: time.Now()}
 	if err != nil {
 		log.Printf("wifi: fehlgeschlagen: %v", err)

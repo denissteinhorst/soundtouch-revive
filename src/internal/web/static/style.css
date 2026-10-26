@@ -36,3 +36,4 @@ th, td { text-align:left; padding:.3rem .4rem; border-bottom:1px solid var(--lin
 tr.active td { font-weight:600; }
 code { font-size:.9em; }
 footer { text-align:center; padding:1rem; }
+input.masked { -webkit-text-security: disc; text-security: disc; }
