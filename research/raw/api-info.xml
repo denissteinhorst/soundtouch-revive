@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<info deviceID="XXXXXXXXXXXX">
+  <name>SoundTouch 20</name>
+  <type>SoundTouch 20</type>
+  <margeAccountUUID>(entfernt)</margeAccountUUID>
+  <components>
+    <component>
+      <componentCategory>SCM</componentCategory>
+      <softwareVersion>27.0.1.46282.4378406 epdbuild.trunk.hepdswbld05.2021-04-29T14:26:28</softwareVersion>
+      <serialNumber><entfernt></serialNumber>
+    </component>
+    <component>
+      <componentCategory>PackagedProduct</componentCategory>
+      <serialNumber><entfernt></serialNumber>
+    </component>
+  </components>
+  <margeURL>https://streaming.bose.com</margeURL>
+  <networkInfo type="SCM">
+    <macAddress>XXXXXXXXXXXX</macAddress>
+    <ipAddress>192.168.2.2</ipAddress>
+  </networkInfo>
+  <networkInfo type="SMSC">
+    <macAddress>YYYYYYYYYYYY</macAddress>
+    <ipAddress>192.168.2.2</ipAddress>
+  </networkInfo>
+  <moduleType>sm2</moduleType>
+  <variant>spotty</variant>
+  <variantMode>normal</variantMode>
+  <countryCode>GB</countryCode>
+  <regionCode>GB</regionCode>
+</info>

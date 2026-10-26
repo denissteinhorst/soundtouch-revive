@@ -2,6 +2,7 @@
 # Aufruf: ssh -F scripts/ssh_config soundtouch '<befehl>'
 Host soundtouch
   HostName 192.168.2.2
+  WarnWeakCrypto no-pq-kex
   User root
   HostKeyAlgorithms +ssh-rsa
   PubkeyAcceptedAlgorithms +ssh-rsa
