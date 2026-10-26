@@ -326,6 +326,7 @@ Diesen Plan als Abschnitt „Runde 2“ an `docs/PLAN.md` anhängen, dazu die ne
   4. Original-Presets aus `backup/<ts>/api-presets.xml` per `/storePreset` zurückschreiben.
   5. `reboot`.
 - **Stufe 2, Notschalter ohne Netzwerkzugang** (siehe K1): USB-Stick mit den Dateien `remote_services` und `strev_aus` stecken und das Gerät stromlos neu starten. Dann aktiviert `rc.local` nichts und löscht die Override-XML. Das Root-Passwort ist wieder leer (keine Bind-Mounts), und SSH/Telnet sind über den Stick erreichbar. Danach Stufe 1.
+  - Umgesetzt mit persistentem Marker `/mnt/nv/strev_aus` und Wächter (siehe Fortschritt K1).
 - **Stufe 3, `/mnt/nv` wiederherstellen** (`scripts/restore-nv.sh [--dry-run]`): vergleicht `sha256sum` jeder Datei unter `/mnt/nv` mit `mnt-nv.tar.gz` und spielt nur abweichende bzw. fehlende Originaldateien zurück. Die Presets laufen über die API. Danach `sync; reboot`.
 - **Stufe 4, Factory Reset** (Taste 1 + Lautstärke− beim Einstecken): letzter Ausweg. Er setzt die Bose-Konfiguration zurück. Ob dabei `/mnt/nv/rc.local` und `/mnt/nv/strev` gelöscht werden, ist unbekannt. Danach lässt sich alles per `scripts/install.sh` neu einspielen (Stick mit `remote_services` nötig).
 - **Raw-NAND-Images:** Sie sind nur für Forensik und Expertenrettung gedacht, ein Zurückflashen ist **nicht** vorgesehen (UBI-Erase-Counter, Brick-Risiko). Das ist vertretbar, weil die Lösung mtd0–9, 11 und 12 nie beschreibt.
@@ -575,3 +576,11 @@ Wie in der Projektvorgabe (PLAN.md aktualisieren, committen, `osascript`-Mitteil
 ## Fortschritt Runde 2
 
 - [x] Schritt 0: Plan gesichert
+- [x] B1: Backup `backup/20261026-1710/` (254,7 MB, 24 Dateien), `shasum -c` alles OK, 0 Bad Blocks, 0 ECC-Fehler, Größen = /proc/mtd, Presets.xml-MD5 = Runde 1. Kopie auch auf dem Stick.
+- [x] B2: `scripts/uninstall.sh`, `scripts/restore-nv.sh` (beide `--dry-run` getestet; restore-nv: 0 Abweichungen = Gerät unverändert), `docs/BACKUP.md`, `docs/RESTORE.md`
+- [x] K1 (technisch): `rc.local` läuft bei S97 (up≈14,3 s).
+  - **Befund (Planannahme widerlegt, ohne Umschalten gelöst):** Der USB-Stick wird erst bei ≈16–18 s erkannt (USB-Umschaltung `microbswitch` aus S95), Datei auf dem Stick ist bei S97 also nicht sichtbar.
+  - **Lösung:** persistenter Marker `/mnt/nv/strev_aus` + Dauer-Wächter in `rc.local` (alle 5 s `/media/sda1/strev_aus` → Marker + Reboot).
+  - Getestet: Stick-Datei im Betrieb → Reboot → Boot im Notschalter-Modus → Marker entfernt → normal.
+  - Status wird nach `/var/volatile/strev-rc.log` geschrieben, weil der Syslog-Ringpuffer nur ≈40 s hält.
+- [ ] K1.5: AUX/BT-Kurzcheck durch den Nutzer
