@@ -1,0 +1,66 @@
+#!/bin/sh
+# soundtouch-revive – Start beim Booten (aufgerufen von /mnt/nv/rc.local, S97, vor S99SoundTouch).
+# Synchron nur schnelle Schritte; Dienste und Wächter laufen im Hintergrund.
+
+S=/mnt/nv/strev
+V=/var/volatile/strev
+export GOMAXPROCS=1 GOMEMLIMIT=24MiB GOGC=50
+
+mkdir -p $V
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> $V/boot.log; logger -t strev "$*"; }
+
+# 1. Override der Cloud-URLs (BoseApp liest sie beim Start)
+cmp -s $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml || {
+  cp $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml && log "Override-XML geschrieben"
+}
+
+# 2. Systemdateien überlagern (Root-FS bleibt unverändert)
+bind_all() {
+  for pair in hosts:/etc/hosts shadow:/etc/shadow ntpservers.txt:/etc/ntpservers.txt update_iptables:/etc/init.d/Firewalls/update_iptables; do
+    src=$S/etc/${pair%%:*}
+    dst=${pair#*:}
+    if [ -f "$src" ] && ! grep -q " $dst " /proc/mounts; then
+      mount -o bind "$src" "$dst" && log "Bind-Mount $dst"
+    fi
+  done
+}
+bind_all
+
+# 3. Egress-Firewall sofort (der Bose-Firewall-Prozess startet erst mit S99 und übernimmt sie dann)
+$S/bin/strev-fw.sh apply && log "Firewall-Regeln gesetzt"
+
+# 4. Dienste mit automatischem Neustart
+respawn() {
+  name=$1; shift
+  (
+    while :; do
+      "$@" >> $V/$name.log 2>&1
+      log "$name beendet (Code $?), Neustart in 5 s"
+      sleep 5
+    done
+  ) </dev/null >/dev/null 2>&1 &
+}
+respawn core $S/bin/strev core
+respawn web $S/bin/strev web
+
+# 5. Wächter: stellt alles wieder her, was überschrieben wird; SSH nur mit Wartungs-Stick
+(
+  while :; do
+    sleep 30
+    $S/bin/strev-fw.sh check || { $S/bin/strev-fw.sh apply; log "Wächter: Firewall-Regeln wiederhergestellt"; }
+    bind_all
+    cmp -s $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml || {
+      cp $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml; log "Wächter: Override-XML wiederhergestellt"
+    }
+    pidof telnetd >/dev/null && { killall telnetd; log "Wächter: telnetd beendet"; }
+    if [ ! -e /media/sda1/remote_services ] && pidof sshd >/dev/null; then
+      killall sshd; log "Wächter: sshd beendet (kein Wartungs-Stick)"
+    fi
+    # Logs im RAM begrenzen
+    for f in $V/*.log; do
+      [ "$(wc -c < "$f")" -gt 1048576 ] && { tail -n 2000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
+    done
+  done
+) </dev/null >/dev/null 2>&1 &
+
+log "strev-boot.sh fertig"

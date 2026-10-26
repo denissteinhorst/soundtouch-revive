@@ -19,7 +19,7 @@ echo "Gerät: $HOST, Original-Presets aus: $BACKUP/api-presets.xml"
 REMOTE_STEPS='
 set -u
 run() { if [ "$DRY" = 1 ]; then echo "[würde] $*"; else echo "[führe aus] $*"; "$@"; fi; }
-pids=$(pgrep -f "strev-run.sh" 2>/dev/null; pidof strev 2>/dev/null)
+pids=$(pgrep -f "strev-boot.sh" 2>/dev/null; pidof strev 2>/dev/null)
 [ -n "$pids" ] && run kill $pids
 for f in /etc/hosts /etc/shadow /etc/ntpservers.txt /etc/init.d/Firewalls/update_iptables; do
   grep -q " $f " /proc/mounts && run umount "$f"

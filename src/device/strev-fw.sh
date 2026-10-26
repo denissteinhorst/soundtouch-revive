@@ -1,0 +1,44 @@
+#!/bin/sh
+# soundtouch-revive – Egress-Firewall.
+#   strev-fw.sh print   Regeln im iptables-restore-Format (wird in update_iptables eingefügt)
+#   strev-fw.sh apply   Regeln sofort setzen (OUTPUT wird neu aufgebaut, STREV_OUT bleibt bestehen)
+# Erlaubt sind nur: Loopback, Antworten auf bestehende Verbindungen, private Netze (Heimnetz,
+# DNS zum Router, mDNS/SSDP), NTP zur PTB und die von strev core freigegebenen Sender (STREV_OUT).
+# Alles andere – insbesondere jede Verbindung zu Bose – wird verworfen.
+
+IPT=/usr/sbin/iptables
+
+rules() {
+  echo "-o lo -j ACCEPT"
+  echo "-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+  for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 224.0.0.0/4 255.255.255.255/32 203.0.113.0/24; do
+    echo "-d $net -j ACCEPT"
+  done
+  for ptb in 192.53.103.108 192.53.103.104 192.53.103.103; do
+    echo "-d $ptb/32 -p udp -m udp --dport 123 -j ACCEPT"
+  done
+  echo "-j STREV_OUT"
+  echo "-j DROP"
+}
+
+case "$1" in
+  print)
+    echo ":STREV_OUT - [0:0]"
+    rules | while read -r r; do echo "-A OUTPUT $r"; done
+    ;;
+  apply)
+    $IPT -N STREV_OUT 2>/dev/null
+    $IPT -F OUTPUT
+    rules | while read -r r; do
+      # shellcheck disable=SC2086
+      $IPT -A OUTPUT $r
+    done
+    ;;
+  check)
+    $IPT -S OUTPUT 2>/dev/null | grep -q -- "-j STREV_OUT" && $IPT -S OUTPUT | grep -q -- "-A OUTPUT -j DROP"
+    ;;
+  *)
+    echo "Aufruf: $0 print|apply|check" >&2
+    exit 2
+    ;;
+esac
