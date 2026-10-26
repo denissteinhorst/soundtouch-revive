@@ -45,7 +45,7 @@ func (s *Server) ShowScene(sc display.Scene) {
 		return
 	}
 	clockWasOn := false
-	if cc, err := s.Bose.ClockDisplay(ctx); err == nil && cc.Config.UserEnable == "true" {
+	if cc, err := s.Bose.ClockDisplay(ctx); s.DisableClock && err == nil && cc.Config.UserEnable == "true" {
 		clockWasOn = true
 		_ = os.WriteFile(ClockOffMarker, nil, 0o600) // falls core abstürzt: beim nächsten Start wieder einschalten
 		if err := s.Bose.SetClockEnabled(ctx, false); err != nil {

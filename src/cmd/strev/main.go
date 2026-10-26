@@ -93,6 +93,11 @@ func runCore(args []string) {
 		log.Fatalf("config: %v", err)
 	}
 	if fb, err := display.OpenFB("/dev/fb0", "/sys/class/graphics/fb0"); err == nil {
+		if err := fb.Map(); err != nil {
+			log.Printf("display: mmap: %v", err)
+		}
+		// etwas höhere Priorität, damit das Zurückkopieren vor der SPI-Übertragung des Treibers liegt
+		_ = syscall.Setpriority(syscall.PRIO_PROCESS, 0, -5)
 		s.Display = display.NewOverlay(fb)
 		if s.Fonts, err = display.LoadFonts(display.DeviceFont); err != nil {
 			log.Printf("display: Schrift: %v", err)

@@ -17,18 +17,40 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
-// FB ist der Framebuffer. Die Datei bleibt offen, damit das Overlay sehr oft prüfen kann.
+// FB ist der Framebuffer. Auf dem Gerät wird er wie von BoseApp (DirectFB) per mmap beschrieben:
+// Der Treiber (ssdspi, deferred I/O) bündelt Speicheränderungen und überträgt sie verzögert per SPI.
+// write() auf /dev/fb0 löst dagegen jedes Mal eine eigene Übertragung aus – zusammen mit den
+// Bose-Neuzeichnungen hat das den OLED-Controller abstürzen lassen.
 type FB struct {
 	Path string
 	W, H int
 
 	mu        sync.Mutex
 	f         *os.File
+	mem       []byte // mmap (nur Gerät); nil = Datei-Modus (Tests)
 	buf       []byte
 	lastWrite time.Time
+}
+
+// MapFB öffnet den Framebuffer per mmap (Gerät).
+func (f *FB) Map() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fd, err := f.file()
+	if err != nil {
+		return err
+	}
+	size := (f.W*f.H + 4095) &^ 4095
+	mem, err := syscall.Mmap(int(fd.Fd()), 0, size, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED)
+	if err != nil {
+		return err
+	}
+	f.mem = mem[:f.W*f.H]
+	return nil
 }
 
 // minWriteGap begrenzt Schreibvorgänge auf das Panel auf höchstens 10 pro Sekunde.
@@ -83,6 +105,13 @@ func (f *FB) Read() (*image.Gray, error) {
 }
 
 func (f *FB) readLocked() error {
+	if f.mem != nil {
+		if len(f.buf) != f.W*f.H {
+			f.buf = make([]byte, f.W*f.H)
+		}
+		copy(f.buf, f.mem)
+		return nil
+	}
 	fd, err := f.file()
 	if err != nil {
 		return err
@@ -100,10 +129,27 @@ func (f *FB) readLocked() error {
 	return nil
 }
 
+// QuickDiffers prüft im mmap-Modus eine Stichprobe (jedes 16. Byte): sehr billig, erkennt Bose-
+// Neuzeichnungen (die stets das ganze Bild schreiben) praktisch immer.
+func (f *FB) QuickDiffers(img *image.Gray) bool {
+	if f.mem == nil {
+		return false
+	}
+	for i := 0; i < len(f.mem); i += 16 {
+		if f.mem[i] != img.Pix[i] {
+			return true
+		}
+	}
+	return false
+}
+
 // Matches prüft ohne Kopie, ob das Display gerade img zeigt.
 func (f *FB) Matches(img *image.Gray) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.mem != nil {
+		return bytes.Equal(f.mem, img.Pix), nil
+	}
 	if err := f.readLocked(); err != nil {
 		return false, err
 	}
@@ -117,6 +163,11 @@ func (f *FB) Write(img *image.Gray) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.mem != nil {
+		copy(f.mem, img.Pix) // wie DirectFB: nur Speicher, der Treiber überträgt gebündelt
+		f.lastWrite = time.Now()
+		return nil
+	}
 	fd, err := f.file()
 	if err != nil {
 		return err

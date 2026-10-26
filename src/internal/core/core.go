@@ -37,6 +37,8 @@ type Server struct {
 	WiFi       *wifi.Scanner
 	Display    *display.Overlay // nil, wenn kein Framebuffer vorhanden ist
 	Fonts      *display.Fonts
+	// DisableClock: Bose-Uhr während Szenen abschalten (Standard aus: auch ohne Uhr zeichnet Bose alle 2–3 s neu)
+	DisableClock bool
 
 	mu  sync.RWMutex
 	cfg config.Config

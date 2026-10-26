@@ -107,6 +107,9 @@ func (o *Overlay) WaitBlank(max time.Duration) bool {
 // gewartet, bis Bose fertig ist (300 ms unverändert), und unser Bild einmal neu geschrieben –
 // nie während einer laufenden Bose-Übertragung und höchstens einmal pro Sekunde.
 func (o *Overlay) guard(ctx context.Context, img *image.Gray) {
+	if o.FB.mem != nil {
+		return // mmap-Modus: siehe watchMem
+	}
 	same, err := o.FB.Matches(img)
 	if err != nil || same {
 		return
@@ -126,6 +129,41 @@ func (o *Overlay) guard(ctx context.Context, img *image.Gray) {
 	}
 	log.Printf("display: Bose hat gezeichnet, Bild erneut geschrieben")
 	_ = o.FB.Write(img)
+}
+
+// watchMem hält im mmap-Modus unser Bild im Framebuffer-Speicher: Zeichnet Bose (ebenfalls per mmap),
+// wird binnen ≤4 ms zurückkopiert – vor der verzögerten SPI-Übertragung des Treibers. Es entstehen
+// dadurch keine zusätzlichen Übertragungen, nur Speicherzugriffe.
+func (o *Overlay) watchMem(ctx context.Context, cur func() *image.Gray) {
+	t := time.NewTicker(4 * time.Millisecond)
+	defer t.Stop()
+	n, k := 0, 0
+	defer func() {
+		if n > 0 {
+			log.Printf("display: %d Bose-Neuzeichnungen überdeckt", n)
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			img := cur()
+			if img == nil {
+				continue
+			}
+			k++
+			if o.FB.QuickDiffers(img) {
+				_ = o.FB.Write(img)
+				n++
+			} else if k%12 == 0 { // alle ~50 ms vollständig vergleichen
+				if same, _ := o.FB.Matches(img); !same {
+					_ = o.FB.Write(img)
+					n++
+				}
+			}
+		}
+	}
 }
 
 func (o *Overlay) run(ctx context.Context, s Scene) {
@@ -153,8 +191,18 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 			}
 		}
 	}()
+	var curMu sync.Mutex
+	var curImg *image.Gray
+	if o.FB.mem != nil {
+		wctx, wcancel := context.WithCancel(ctx)
+		defer wcancel()
+		go o.watchMem(wctx, func() *image.Gray { curMu.Lock(); defer curMu.Unlock(); return curImg })
+	}
 	for i := 0; ; {
 		f := s.Frames[i]
+		curMu.Lock()
+		curImg = f.Img
+		curMu.Unlock()
 		if err := o.FB.Write(f.Img); err != nil {
 			log.Printf("display: %v", err)
 			return
