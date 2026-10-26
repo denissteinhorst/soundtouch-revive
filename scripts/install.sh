@@ -57,7 +57,7 @@ mv bin/strev.new bin/strev; mv /mnt/nv/rc.local.new /mnt/nv/rc.local
 [ -f etc/shadow ] || cp -p etc/orig/shadow etc/shadow
 chmod 755 bin/strev bin/strev-boot.sh bin/strev-fw.sh etc/update_iptables /mnt/nv/rc.local
 chmod 644 etc/hosts etc/ntpservers.txt etc/OverrideSdkPrivateCfg.xml; chmod 600 etc/shadow
-chmod 700 /mnt/nv/strev/data 2>/dev/null; true'
+chown 0:65534 /mnt/nv/strev/data; chmod 750 /mnt/nv/strev/data; [ -f /mnt/nv/strev/data/config.json ] && chmod 600 /mnt/nv/strev/data/config.json; true'
 
 echo "--- Prüfsummen vergleichen"
 L=$(shasum -a 256 build/strev src/device/strev-boot.sh src/device/strev-fw.sh src/device/hosts src/device/ntpservers.txt src/device/OverrideSdkPrivateCfg.xml build/device/update_iptables src/device/rc.local | awk '{print $1}')
