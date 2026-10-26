@@ -161,3 +161,7 @@ Das Signal kommt **sofort** (mit „Planannahme widerlegt: …“), wenn eine de
 ## Fortschritt Runde 1
 
 - [x] Schritt 1: Projektstruktur und Recherche
+- [x] Schritt 2: nmap 7.992 + telnet via brew, `scripts/ssh_config`
+- [x] Schritt 3: `scripts/prepare-usb-stick.sh`
+- [x] Schritt 4: `docs/ANLEITUNG-VERBINDUNG.md`
+- USB-Stick: `/dev/disk6`, 7,8 GB, „NO NAME“ (FAT32)

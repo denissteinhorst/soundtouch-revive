@@ -1,0 +1,10 @@
+# SSH-Konfiguration für den SoundTouch 30 (alter SSH-Server, nur ssh-rsa/ssh-dss)
+# Aufruf: ssh -F scripts/ssh_config soundtouch '<befehl>'
+Host soundtouch
+  HostName 192.168.2.2
+  User root
+  HostKeyAlgorithms +ssh-rsa
+  PubkeyAcceptedAlgorithms +ssh-rsa
+  StrictHostKeyChecking accept-new
+  UserKnownHostsFile ~/.ssh/known_hosts_soundtouch
+  ConnectTimeout 10
