@@ -135,20 +135,20 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("nach 4 Fehlern schon gesperrt")
 	}
 	l.Fail("1.2.3.4")
-	if b, d := l.Blocked("1.2.3.4"); !b || d != 15*time.Minute {
-		t.Fatalf("nach 5 Fehlern nicht 15 min gesperrt: %v %v", b, d)
+	if b, d := l.Blocked("1.2.3.4"); !b || d != 5*time.Minute {
+		t.Fatalf("nach 5 Fehlern nicht 5 min gesperrt: %v %v", b, d)
 	}
 	if b, _ := l.Blocked("5.6.7.8"); b {
 		t.Fatal("andere IP gesperrt")
 	}
-	now = now.Add(16 * time.Minute)
+	now = now.Add(6 * time.Minute)
 	if b, _ := l.Blocked("1.2.3.4"); b {
 		t.Fatal("Sperre nicht abgelaufen")
 	}
 	for i := 0; i < 5; i++ {
 		l.Fail("1.2.3.4")
 	}
-	if _, d := l.Blocked("1.2.3.4"); d != 30*time.Minute {
+	if _, d := l.Blocked("1.2.3.4"); d != 10*time.Minute {
 		t.Fatalf("Eskalation falsch: %v", d)
 	}
 	// global: 20 Fehler von verschiedenen IPs

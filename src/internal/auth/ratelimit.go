@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Limiter sperrt nach Fehlversuchen: pro IP nach 5 Fehlern 15 min (danach verdoppelt bis 24 h),
-// global nach 20 Fehlern in 15 min für 15 min.
+// Limiter sperrt nach Fehlversuchen: pro IP nach 5 Fehlern 5 min (danach verdoppelt bis 1 h),
+// global nach 20 Fehlern in 15 min für 5 min.
 type Limiter struct {
 	mu        sync.Mutex
 	ip        map[string]*ipState
@@ -33,8 +33,8 @@ type ipState struct {
 func NewLimiter() *Limiter {
 	return &Limiter{
 		ip: map[string]*ipState{}, now: time.Now,
-		PerIP: 5, Base: 15 * time.Minute, MaxLock: 24 * time.Hour,
-		GlobalMax: 20, GlobalWin: 15 * time.Minute, GlobalLock: 15 * time.Minute,
+		PerIP: 5, Base: 5 * time.Minute, MaxLock: time.Hour,
+		GlobalMax: 20, GlobalWin: 15 * time.Minute, GlobalLock: 5 * time.Minute,
 	}
 }
 
