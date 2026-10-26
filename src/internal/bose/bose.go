@@ -224,3 +224,51 @@ func WifiReason(err error) string {
 	}
 	return "Die Verbindung ist fehlgeschlagen (" + ae.Text + ")."
 }
+
+// ClockConfig ist die Uhr-Einstellung (/clockDisplay).
+type ClockConfig struct {
+	XMLName xml.Name `xml:"clockDisplay"`
+	Config  struct {
+		TimezoneInfo     string `xml:"timezoneInfo,attr"`
+		UserEnable       string `xml:"userEnable,attr"`
+		TimeFormat       string `xml:"timeFormat,attr"`
+		UserOffsetMinute string `xml:"userOffsetMinute,attr"`
+		BrightnessLevel  string `xml:"brightnessLevel,attr"`
+		UserUtcTime      string `xml:"userUtcTime,attr"`
+	} `xml:"clockConfig"`
+}
+
+// ClockDisplay liest die Uhr-Einstellung.
+func (c *Client) ClockDisplay(ctx context.Context) (ClockConfig, error) {
+	var cc ClockConfig
+	b, err := c.do(ctx, http.MethodGet, "/clockDisplay", nil, 10*time.Second)
+	if err != nil {
+		return cc, err
+	}
+	err = xml.Unmarshal(b, &cc)
+	return cc, err
+}
+
+// SetClockEnabled schaltet die Standby-Uhr der Firmware ein oder aus (übrige Werte bleiben).
+func (c *Client) SetClockEnabled(ctx context.Context, on bool) error {
+	cc, err := c.ClockDisplay(ctx)
+	if err != nil {
+		return err
+	}
+	cc.Config.UserEnable = strconv.FormatBool(on)
+	body, err := xml.Marshal(cc)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPost, "/clockDisplay", body, 10*time.Second)
+	return err
+}
+
+// Standby meldet, ob das Gerät im Standby ist.
+func (c *Client) Standby(ctx context.Context) (bool, error) {
+	b, err := c.do(ctx, http.MethodGet, "/now_playing", nil, 5*time.Second)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Contains(b, []byte(`source="STANDBY"`)), nil
+}

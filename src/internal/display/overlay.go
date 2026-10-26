@@ -16,32 +16,35 @@ type Frame struct {
 
 // Scene ist eine Folge von Bildern (ein Bild = Standbild, mehrere = Animation).
 type Scene struct {
-	Name   string
-	Frames []Frame
-	Loop   bool          // Animation wiederholen, bis Total erreicht ist
-	Total  time.Duration // Gesamtdauer; 0 = einmal alle Frames
+	Name    string
+	Frames  []Frame
+	Loop    bool          // Animation wiederholen, bis Total erreicht ist
+	Total   time.Duration // Gesamtdauer; 0 = einmal alle Frames
+	Restore bool          // am Ende den Displayinhalt von vorher zurückschreiben
+	OnDone  func()        // wird nach dem Ende (auch bei Abbruch) aufgerufen
 }
 
-// Overlay zeigt Szenen über der Bose-Oberfläche an.
+// Overlay zeigt Szenen an. Es schreibt NUR zu den Bildwechseln und liest/überschreibt nicht
+// fortlaufend: Schreiben direkt nach Bose-Neuzeichnungen (Polling 10–50 ms) fiel in laufende
+// SPI-Übertragungen des Treibers und hat den OLED-Controller abstürzen lassen (schwarz bis stromlos).
+// Damit Bose im Standby nicht dazwischen zeichnet, schaltet der Aufrufer die Bose-Uhr ab.
 type Overlay struct {
 	FB     *FB
-	Tick   time.Duration // Prüfintervall für Bose-Neuzeichnungen
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-// MinTick begrenzt Prüf- und Schreibrate auf höchstens 20 pro Sekunde. Ein 10-ms-Intervall hat das
-// OLED-Panel (SPI) bei gleichzeitigen Bose-Neuzeichnungen zum Absturz gebracht (schwarz bis zum Neustart).
-const MinTick = 50 * time.Millisecond
+// NewOverlay erzeugt ein Overlay.
+func NewOverlay(fb *FB) *Overlay { return &Overlay{FB: fb} }
 
-// NewOverlay mit 50-ms-Prüfintervall (20/s).
-func NewOverlay(fb *FB) *Overlay { return &Overlay{FB: fb, Tick: MinTick} }
-
-// Show startet eine Szene (eine laufende wird beendet und ihr Ausgangsbild wiederhergestellt).
+// Show startet eine Szene (eine laufende wird vorher beendet).
 func (o *Overlay) Show(s Scene) {
 	o.Stop()
 	if len(s.Frames) == 0 {
+		if s.OnDone != nil {
+			s.OnDone()
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -52,10 +55,15 @@ func (o *Overlay) Show(s Scene) {
 	go func() {
 		defer close(done)
 		o.run(ctx, s)
+		o.mu.Lock()
+		if o.done == done {
+			o.cancel, o.done = nil, nil
+		}
+		o.mu.Unlock()
 	}()
 }
 
-// Stop beendet die laufende Szene und stellt den Bose-Inhalt wieder her.
+// Stop beendet die laufende Szene.
 func (o *Overlay) Stop() {
 	o.mu.Lock()
 	cancel, done := o.cancel, o.done
@@ -75,54 +83,48 @@ func (o *Overlay) Running() bool {
 }
 
 func (o *Overlay) run(ctx context.Context, s Scene) {
-	bose, err := o.FB.Read()
-	if err != nil {
-		log.Printf("display: %v", err)
-		return
+	if s.OnDone != nil {
+		defer s.OnDone()
 	}
-	bose = Clone(bose)
+	var before *image.Gray
+	if s.Restore {
+		if b, err := o.FB.Read(); err == nil {
+			before = b
+		}
+	}
 	total := s.Total
 	if total == 0 {
 		for _, f := range s.Frames {
-			total += max(f.Dur, o.Tick)
+			total += max(f.Dur, time.Second)
 		}
 	}
 	end := time.Now().Add(total)
 	log.Printf("display: Szene %q für %s", s.Name, total.Round(time.Second))
-	tick := o.Tick
-	if tick < MinTick && o.FB.Path == "/dev/fb0" {
-		tick = MinTick
-	}
-	t := time.NewTicker(tick)
-	defer t.Stop()
 	defer func() {
-		if err := o.FB.Write(bose); err != nil {
-			log.Printf("display: wiederherstellen: %v", err)
+		if before != nil {
+			if err := o.FB.Write(before); err != nil {
+				log.Printf("display: wiederherstellen: %v", err)
+			}
 		}
 	}()
-	i := 0
-	for {
+	for i := 0; ; {
 		f := s.Frames[i]
 		if err := o.FB.Write(f.Img); err != nil {
 			log.Printf("display: %v", err)
 			return
 		}
-		frameEnd := end
-		if f.Dur > 0 && len(s.Frames) > 1 {
-			frameEnd = time.Now().Add(f.Dur)
-		}
-		for time.Now().Before(frameEnd) && time.Now().Before(end) {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if same, err := o.FB.Matches(f.Img); err == nil && !same {
-					if cur, err := o.FB.Read(); err == nil {
-						bose = cur // Bose hat neu gezeichnet: merken und sofort wieder überdecken
-					}
-					_ = o.FB.Write(f.Img)
-				}
+		until := end
+		if f.Dur > 0 && (len(s.Frames) > 1 || s.Loop) {
+			if t := time.Now().Add(f.Dur); t.Before(until) {
+				until = t
 			}
+		}
+		timer := time.NewTimer(time.Until(until))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
 		}
 		if !time.Now().Before(end) {
 			return
@@ -130,10 +132,12 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 		i++
 		if i >= len(s.Frames) {
 			if !s.Loop {
-				// letztes Bild bis zum Ende stehen lassen
-				i = len(s.Frames) - 1
-				s.Frames[i].Dur = 0
-				continue
+				// letztes Bild stehen lassen, ohne erneut zu schreiben
+				select {
+				case <-ctx.Done():
+				case <-time.After(time.Until(end)):
+				}
+				return
 			}
 			i = 0
 		}

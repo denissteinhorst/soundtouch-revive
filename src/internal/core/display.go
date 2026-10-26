@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -30,6 +31,74 @@ func (s *Server) DisplayRoutes(m *http.ServeMux) {
 		s.Display.Stop()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
+}
+
+// ShowScene zeigt eine Szene sicher an: Im Standby wird die Bose-Uhr für die Dauer der Szene
+// abgeschaltet (sonst zeichnet Bose alle 2–5 s neu); wird das Gerät eingeschaltet, endet die Szene
+// sofort, damit wir nie gleichzeitig mit Bose ins Display schreiben.
+func (s *Server) ShowScene(sc display.Scene) {
+	ctx := context.Background()
+	s.Display.Stop() // vorige Szene (stellt ggf. die Uhr wieder her)
+	standby, err := s.Bose.Standby(ctx)
+	if err != nil || !standby {
+		log.Printf("display: Gerät nicht im Standby, Szene %q entfällt", sc.Name)
+		return
+	}
+	clockWasOn := false
+	if cc, err := s.Bose.ClockDisplay(ctx); err == nil && cc.Config.UserEnable == "true" {
+		clockWasOn = true
+		_ = os.WriteFile(ClockOffMarker, nil, 0o600) // falls core abstürzt: beim nächsten Start wieder einschalten
+		if err := s.Bose.SetClockEnabled(ctx, false); err != nil {
+			log.Printf("display: Bose-Uhr abschalten: %v", err)
+			return
+		}
+		time.Sleep(1500 * time.Millisecond) // Bose zeichnet einmal leer, danach ist Ruhe
+	}
+	stopWatch := make(chan struct{})
+	sc.Restore = false
+	sc.OnDone = func() {
+		close(stopWatch)
+		if clockWasOn {
+			if err := s.Bose.SetClockEnabled(context.Background(), true); err != nil {
+				log.Printf("display: Bose-Uhr einschalten: %v", err)
+			} else {
+				os.Remove(ClockOffMarker)
+			}
+		}
+	}
+	s.Display.Show(sc)
+	go func() { // Gerät eingeschaltet → Szene beenden, Bose übernimmt
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stopWatch:
+				return
+			case <-t.C:
+				if st, err := s.Bose.Standby(ctx); err == nil && !st {
+					log.Printf("display: Gerät eingeschaltet, Szene %q beendet", sc.Name)
+					go s.Display.Stop()
+					return
+				}
+			}
+		}
+	}()
+}
+
+// ClockOffMarker zeigt an, dass strev die Bose-Uhr abgeschaltet hat.
+const ClockOffMarker = "/mnt/nv/strev/data/clock-off"
+
+// RestoreClock schaltet die Bose-Uhr wieder ein, falls strev sie zuletzt abgeschaltet hatte.
+func (s *Server) RestoreClock(ctx context.Context) {
+	if _, err := os.Stat(ClockOffMarker); err != nil {
+		return
+	}
+	if err := s.Bose.SetClockEnabled(ctx, true); err != nil {
+		log.Printf("display: Bose-Uhr wiederherstellen: %v", err)
+		return
+	}
+	os.Remove(ClockOffMarker)
+	log.Printf("display: Bose-Uhr nach Absturz wieder eingeschaltet")
 }
 
 func clampSeconds(v float64) time.Duration {
@@ -58,7 +127,7 @@ func (s *Server) displayText(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
-	s.Display.Show(display.Scene{Name: "text", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
+	s.ShowScene(display.Scene{Name: "text", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -79,9 +148,9 @@ func (s *Server) displayLayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c := req.Layout.Countdown; c != nil {
-		s.Display.Show(display.Scene{Name: "layout", Frames: c.Frames(img, req.Layout.Invert), Total: time.Duration(c.Seconds) * time.Second})
+		s.ShowScene(display.Scene{Name: "layout", Frames: c.Frames(img, req.Layout.Invert), Total: time.Duration(c.Seconds) * time.Second})
 	} else {
-		s.Display.Show(display.Scene{Name: "layout", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
+		s.ShowScene(display.Scene{Name: "layout", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -93,7 +162,7 @@ func (s *Server) displayPNG(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
-	s.Display.Show(display.Scene{Name: "png", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(sec)})
+	s.ShowScene(display.Scene{Name: "png", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(sec)})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -114,7 +183,14 @@ func (s *Server) displaySnapshot(w http.ResponseWriter, r *http.Request) {
 
 // BootIP zeigt nach dem Start die IP-Adresse an, sobald das Gerät eine hat.
 func (s *Server) BootIP(ctx context.Context, dur time.Duration) {
-	if s.Display == nil || dur <= 0 {
+	if s.Display == nil {
+		return
+	}
+	for i := 0; i < 60 && s.Bose.Ping(ctx) != nil; i++ {
+		time.Sleep(3 * time.Second)
+	}
+	s.RestoreClock(ctx)
+	if dur <= 0 {
 		return
 	}
 	deadline := time.Now().Add(3 * time.Minute)
@@ -132,7 +208,7 @@ func (s *Server) BootIP(ctx context.Context, dur time.Duration) {
 						log.Printf("display: %v", err)
 						return
 					}
-					s.Display.Show(display.Scene{Name: "boot-ip", Frames: []display.Frame{{Img: img}}, Total: dur})
+					s.ShowScene(display.Scene{Name: "boot-ip", Frames: []display.Frame{{Img: img}}, Total: dur})
 					return
 				}
 			}

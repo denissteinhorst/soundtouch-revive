@@ -52,40 +52,43 @@ func TestRenderFitsLongestIP(t *testing.T) {
 	}
 }
 
-func TestOverlayRestoresAndCovers(t *testing.T) {
+func TestOverlayWritesOnlyOnFrameChange(t *testing.T) {
 	fb := testFB(t)
 	bose := fb.Blank()
 	bose.Pix[0] = 7
 	fb.Write(bose)
 	o := NewOverlay(fb)
-	o.Tick = 10 * time.Millisecond
 	ov := fb.Blank()
 	for i := range ov.Pix {
 		ov.Pix[i] = 200
 	}
-	o.Show(Scene{Name: "t", Frames: []Frame{{Img: ov}}, Total: 300 * time.Millisecond})
+	done := make(chan struct{})
+	o.Show(Scene{Name: "t", Frames: []Frame{{Img: ov}}, Total: 300 * time.Millisecond, Restore: true, OnDone: func() { close(done) }})
 	time.Sleep(50 * time.Millisecond)
 	cur, _ := fb.Read()
 	if !Equal(cur, ov) {
 		t.Fatal("Overlay nicht angezeigt")
 	}
-	// Bose zeichnet neu → wird überdeckt und gemerkt
+	// Bose zeichnet neu → wird NICHT überschrieben (kein Gegen-Schreiben mehr)
 	bose2 := fb.Blank()
 	bose2.Pix[1] = 9
 	fb.Write(bose2)
-	time.Sleep(50 * time.Millisecond)
-	cur, _ = fb.Read()
-	if !Equal(cur, ov) {
-		t.Fatal("Bose-Neuzeichnung nicht überdeckt")
-	}
-	time.Sleep(400 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	cur, _ = fb.Read()
 	if !Equal(cur, bose2) {
-		t.Fatal("letzter Bose-Inhalt nicht wiederhergestellt")
+		t.Fatal("Overlay hat gegen die Bose-Neuzeichnung angeschrieben")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnDone nicht aufgerufen")
+	}
+	cur, _ = fb.Read()
+	if !Equal(cur, bose) {
+		t.Fatal("Restore hat nicht den Inhalt von vorher zurückgeschrieben")
 	}
 	if o.Running() {
-		// Running bleibt gesetzt, bis Stop/Show aufgerufen wird; Stop muss sofort zurückkehren
-		o.Stop()
+		t.Fatal("Szene läuft noch")
 	}
 }
 

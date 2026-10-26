@@ -31,8 +31,8 @@ type FB struct {
 	lastWrite time.Time
 }
 
-// minWriteGap begrenzt Schreibvorgänge auf das Panel auf höchstens 20 pro Sekunde.
-const minWriteGap = 50 * time.Millisecond
+// minWriteGap begrenzt Schreibvorgänge auf das Panel auf höchstens 10 pro Sekunde.
+const minWriteGap = 100 * time.Millisecond
 
 func (f *FB) file() (*os.File, error) {
 	if f.f == nil {

@@ -25,6 +25,10 @@ for f in /etc/hosts /etc/shadow /etc/ntpservers.txt /etc/init.d/Firewalls/update
   grep -q " $f " /proc/mounts && run umount "$f"
 done
 run /etc/init.d/Firewalls/update_iptables eth0 wlan0
+if [ -e /mnt/nv/strev/data/clock-off ]; then  # Bose-Uhr wieder einschalten (strev hatte sie abgeschaltet)
+  cfg=$(curl -s http://127.0.0.1:8090/clockDisplay | sed "s/userEnable=\"false\"/userEnable=\"true\"/")
+  if [ "$DRY" = 1 ]; then echo "[würde] Bose-Uhr einschalten"; else curl -s -H "Content-Type: application/xml" --data-binary "$cfg" http://127.0.0.1:8090/clockDisplay >/dev/null; echo "[führe aus] Bose-Uhr eingeschaltet"; fi
+fi
 for f in /mnt/nv/rc.local /mnt/nv/OverrideSdkPrivateCfg.xml; do [ -e "$f" ] && run rm -f "$f"; done
 [ -d /mnt/nv/strev ] && run rm -rf /mnt/nv/strev
 true
