@@ -1,0 +1,33 @@
+{{define "head"}}<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoundTouch – {{.Title}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <span class="brand">SoundTouch</span>
+  {{if .Page}}
+  <nav>
+    <a href="/presets"{{if eq .Page "presets"}} aria-current="page"{{end}}>Sender</a>
+    <a href="/wlan"{{if eq .Page "wlan"}} aria-current="page"{{end}}>WLAN</a>
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="link">Abmelden</button>
+    </form>
+  </nav>
+  {{end}}
+</header>
+<main>
+{{if .Error}}<p class="msg err" role="alert">{{.Error}}</p>{{end}}
+{{if .Info}}<p class="msg ok" role="status">{{.Info}}</p>{{end}}
+{{end}}
+
+{{define "foot"}}
+</main>
+<footer>soundtouch-revive {{.Version}}</footer>
+</body>
+</html>
+{{end}}

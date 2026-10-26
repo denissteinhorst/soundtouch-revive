@@ -1,0 +1,45 @@
+{{template "head" .}}
+<h1>Netzwerk</h1>
+<section class="card">
+  <h2>Status</h2>
+  {{if .Interfaces}}
+  <table>
+    <tr><th>Verbindung</th><th>Zustand</th><th>IP-Adresse</th><th>WLAN</th></tr>
+    {{range .Interfaces}}<tr{{if .Active}} class="active"{{end}}><td>{{.Label}}</td><td>{{.State}}</td><td>{{.IP}}</td><td>{{.SSID}}</td></tr>{{end}}
+  </table>
+  <p class="hint">Gespeicherte WLAN-Profile: {{.Profiles}}. Steckt ein LAN-Kabel, wird immer LAN verwendet. Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>WLAN hinzufügen</h2>
+  <form method="post" action="/wlan/scan" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="secondary">WLANs suchen / aktualisieren</button>
+  </form>
+  <form method="post" action="/wlan/connect">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .Networks}}
+    <fieldset>
+      <legend>Gefundene WLANs</legend>
+      {{range $i, $n := .Networks}}
+      <label class="radio"><input type="radio" name="ssid" value="{{$n.SSID}}"{{if eq $i 0}} checked{{end}}> {{$n.SSID}} <span class="meta">{{$n.Signal}} dBm · {{if eq $n.Security "none"}}offen{{else if eq $n.Security "wep"}}WEP{{else}}WPA/WPA2{{end}}</span></label>
+      {{end}}
+    </fieldset>
+    {{else}}
+    <p class="hint">Noch keine Suche ausgeführt.</p>
+    {{end}}
+    <label for="ssid_manual">oder WLAN-Name manuell (z. B. verstecktes WLAN)</label>
+    <input id="ssid_manual" name="ssid_manual" maxlength="32" autocapitalize="off" spellcheck="false">
+    <label for="security">Sicherheit</label>
+    <select id="security" name="security">
+      <option value="auto">automatisch (aus der Suche, sonst WPA/WPA2)</option>
+      {{range .Securities}}<option value="{{.}}">{{.}}</option>{{end}}
+    </select>
+    <label for="wpw">WLAN-Passwort</label>
+    <input id="wpw" name="password" type="password" maxlength="64" autocomplete="off">
+    <button type="submit" class="primary">Verbinden &amp; testen</button>
+    <p class="hint">Der Test dauert bis zu 40 Sekunden und kann eine laufende Wiedergabe unterbrechen. Nur bei Erfolg wird das WLAN gespeichert.</p>
+  </form>
+</section>
+{{template "foot" .}}
