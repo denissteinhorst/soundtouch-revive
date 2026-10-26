@@ -14,6 +14,7 @@ type Session struct {
 	CSRF     string
 	Created  time.Time
 	LastSeen time.Time
+	flash    [2]string // Info, Fehler: Meldung für die nächste Seite (Post/Redirect/Get)
 }
 
 // Sessions speichert Sitzungen nur im Speicher (nach einem Neustart neu anmelden).
@@ -74,6 +75,26 @@ func (s *Sessions) Get(id string) *Session {
 	}
 	ss.LastSeen = s.now()
 	return ss
+}
+
+// SetFlash merkt eine Meldung für die nächste angezeigte Seite vor.
+func (s *Sessions) SetFlash(id, info, errMsg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ss, ok := s.m[id]; ok {
+		ss.flash = [2]string{info, errMsg}
+	}
+}
+
+// PopFlash liefert und löscht die vorgemerkte Meldung.
+func (s *Sessions) PopFlash(id string) (info, errMsg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ss, ok := s.m[id]; ok {
+		info, errMsg = ss.flash[0], ss.flash[1]
+		ss.flash = [2]string{}
+	}
+	return
 }
 
 // Delete beendet eine Sitzung.

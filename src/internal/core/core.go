@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -391,10 +392,17 @@ func (s *Server) runWifiTest(ssid, password, security string) {
 		if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "down").CombinedOutput(); err != nil {
 			log.Printf("wifi: eth0 down: %v %s", err, out)
 		}
-		time.Sleep(4 * time.Second)
+		s.waitEthDisconnected(ctx)
 	}
 	log.Printf("wifi: teste Profil (SSID-Länge %d)", len(ssid))
 	err := s.Bose.AddWirelessProfile(ctx, ssid, password, security)
+	var ae *bose.APIError
+	if ethDown && errors.As(err, &ae) && strings.Contains(ae.Text, "ETHERNET_PLUGGED_IN") {
+		log.Printf("wifi: Firmware meldet noch LAN, zweiter Versuch")
+		time.Sleep(5 * time.Second)
+		s.waitEthDisconnected(ctx)
+		err = s.Bose.AddWirelessProfile(ctx, ssid, password, security)
+	}
 	res := WifiResult{Done: true, SSID: ssid, Finished: time.Now()}
 	if err != nil {
 		log.Printf("wifi: fehlgeschlagen: %v", err)
@@ -405,6 +413,25 @@ func (s *Server) runWifiTest(ssid, password, security string) {
 		res.Message = "Verbindung erfolgreich getestet, das WLAN ist gespeichert. Ohne LAN-Kabel verbindet sich das Gerät damit."
 	}
 	s.setWifiResult(res)
+}
+
+// waitEthDisconnected wartet, bis die Firmware den LAN-Verlust bemerkt hat (höchstens 20 s).
+func (s *Server) waitEthDisconnected(ctx context.Context) {
+	for i := 0; i < 20; i++ {
+		time.Sleep(time.Second)
+		ifs, _, err := s.Bose.NetworkInfo(ctx)
+		if err != nil {
+			continue
+		}
+		for _, x := range ifs {
+			if x.Name == "eth0" && x.State != "NETWORK_ETHERNET_CONNECTED" {
+				time.Sleep(2 * time.Second)
+				log.Printf("wifi: Firmware meldet LAN getrennt nach %d s", i+1)
+				return
+			}
+		}
+	}
+	log.Printf("wifi: Firmware meldet nach 20 s noch LAN")
 }
 
 func (s *Server) ipBin() string {

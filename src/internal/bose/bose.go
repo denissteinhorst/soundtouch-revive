@@ -217,8 +217,8 @@ func WifiReason(err error) string {
 		return "Anmeldung fehlgeschlagen – Passwort oder Sicherheitstyp falsch."
 	case strings.Contains(ae.Text, "AUTHENTICATION_TIMEOUT"):
 		return "Zeitüberschreitung bei der Anmeldung am WLAN."
-	case strings.Contains(ae.Text, "INVALID_IP"), strings.Contains(ae.Text, "DHCP"):
-		return "Verbunden, aber keine IP-Adresse vom Router erhalten."
+	case strings.Contains(ae.Text, "INVALID_IP"), strings.Contains(ae.Text, "DHCP"), strings.Contains(ae.Text, "NO_IP_ADDRESS"):
+		return "Keine IP-Adresse vom WLAN erhalten. Das Gerät unterstützt nur 2,4 GHz – bei Handy-Hotspots „Kompatibilität maximieren“ bzw. 2,4 GHz einschalten und die Hotspot-Einstellungen während des Tests geöffnet lassen."
 	case strings.Contains(ae.Text, "ALREADY_PROCESSING"):
 		return "Es läuft bereits ein Verbindungstest. Bitte kurz warten."
 	}

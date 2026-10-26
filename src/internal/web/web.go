@@ -298,11 +298,11 @@ func formRows(r *http.Request) [config.Slots]row {
 
 func (s *Server) presetsPage(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
 	rows, err := s.loadRows(r)
-	msg := ""
+	info, msg := s.Sessions.PopFlash(ss.ID)
 	if err != nil {
 		msg = "Die Belegung konnte nicht geladen werden (" + err.Error() + ")."
 	}
-	s.render(w, "presets.html", map[string]any{"CSRF": ss.CSRF, "Rows": rows, "Error": msg, "Page": "presets"})
+	s.render(w, "presets.html", map[string]any{"CSRF": ss.CSRF, "Rows": rows, "Error": msg, "Info": info, "Page": "presets"})
 }
 
 func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
@@ -366,10 +366,11 @@ func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Se
 			}
 		}
 		if res.OK {
-			data["Info"] = "Gespeichert. Die Tasten sind sofort aktiv."
-		} else {
-			data["Error"] = "Gespeichert, aber nicht alle Tasten konnten auf das Gerät übertragen werden."
+			s.Sessions.SetFlash(ss.ID, "Gespeichert. Die Tasten sind sofort aktiv.", "")
+			http.Redirect(w, r, "/presets", http.StatusSeeOther)
+			return
 		}
+		data["Error"] = "Gespeichert, aber nicht alle Tasten konnten auf das Gerät übertragen werden."
 	}
 	data["Rows"] = rows
 	s.render(w, "presets.html", data)
@@ -447,7 +448,11 @@ func (s *Server) wlanData(r *http.Request, ss *auth.Session) map[string]any {
 }
 
 func (s *Server) wlanPage(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
-	s.render(w, "wlan.html", s.wlanData(r, ss))
+	data := s.wlanData(r, ss)
+	if info, e := s.Sessions.PopFlash(ss.ID); info != "" || e != "" {
+		data["Info"], data["Error"] = info, e
+	}
+	s.render(w, "wlan.html", data)
 }
 
 func (s *Server) wlanScan(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
@@ -461,13 +466,12 @@ func (s *Server) wlanScan(w http.ResponseWriter, r *http.Request, ss *auth.Sessi
 		s.lastScan = res.Networks
 		s.scanMu.Unlock()
 	}
-	data := s.wlanData(r, ss)
 	if err != nil || res.Error != "" {
-		data["Error"] = "Die WLAN-Suche ist fehlgeschlagen."
+		s.Sessions.SetFlash(ss.ID, "", "Die WLAN-Suche ist fehlgeschlagen.")
 	} else {
-		data["Info"] = fmt.Sprintf("%d WLAN(s) gefunden.", len(res.Networks))
+		s.Sessions.SetFlash(ss.ID, fmt.Sprintf("%d WLAN(s) gefunden.", len(res.Networks)), "")
 	}
-	s.render(w, "wlan.html", data)
+	http.Redirect(w, r, "/wlan", http.StatusSeeOther)
 }
 
 func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
@@ -506,15 +510,13 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		Message string `json:"message"`
 	}
 	_, err := s.core(r.Context(), http.MethodPost, "/internal/wifi/connect", map[string]string{"ssid": ssid, "password": pw, "security": sec}, &res)
-	data = s.wlanData(r, ss)
 	switch {
 	case err != nil:
-		data["Error"] = "Test fehlgeschlagen: " + err.Error()
+		s.Sessions.SetFlash(ss.ID, "", "Test fehlgeschlagen: "+err.Error())
 	case res.OK:
-		data["Info"] = res.Message
-		delete(data, "WifiResult")
+		s.Sessions.SetFlash(ss.ID, res.Message, "")
 	default:
-		data["Error"] = res.Message
+		s.Sessions.SetFlash(ss.ID, "", res.Message)
 	}
-	s.render(w, "wlan.html", data)
+	http.Redirect(w, r, "/wlan", http.StatusSeeOther)
 }

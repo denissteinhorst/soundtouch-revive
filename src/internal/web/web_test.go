@@ -212,7 +212,7 @@ func TestCSRFAndOriginAndMaliciousInput(t *testing.T) {
 		t.Fatal("core trotz Ablehnung aufgerufen")
 	}
 	// gleicher Ursprung (wie Safari/Chrome ihn senden) wird akzeptiert
-	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, map[string]string{"Origin": "https://st.local"}); w.Code != 200 {
+	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, map[string]string{"Origin": "https://st.local"}); w.Code != 303 {
 		t.Errorf("eigener Origin abgelehnt: %d", w.Code)
 	}
 	fc.puts.Store(0)
@@ -241,8 +241,8 @@ func TestCSRFAndOriginAndMaliciousInput(t *testing.T) {
 	if fc.puts.Load() != 0 {
 		t.Fatalf("ungültige Eingaben an core weitergegeben (%d)", fc.puts.Load())
 	}
-	// gültig → gespeichert
-	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, nil); w.Code != 200 || fc.puts.Load() != 1 {
+	// gültig → gespeichert, Post/Redirect/Get
+	if w := do(h, "POST", "/presets", good, []*http.Cookie{sid}, nil); w.Code != 303 || fc.puts.Load() != 1 {
 		t.Errorf("gültiges Speichern: %d, puts=%d", w.Code, fc.puts.Load())
 	}
 }
