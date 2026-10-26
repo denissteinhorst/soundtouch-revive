@@ -597,3 +597,29 @@ Wie in der Projektvorgabe (PLAN.md aktualisieren, committen, `osascript`-Mitteil
   - Ohne Stick ist im Heimnetz nur HTTPS offen.
 - Befund: BusyBox `cryptpw` kürzt das Salt bei `rounds=` auf 2 Zeichen → eigene SHA-512-crypt-Implementierung (geprüft gegen die Spezifikations-Vektoren und gegen `cryptpw` ohne rounds).
 - Sendernamen-Allowlist ohne `;`
+
+## Abschluss Runde 2 (26.10.2026)
+
+**Umgesetzt und auf dem Gerät aktiv:**
+- `strev core`/`web` mit 6 Presets (neue Standardbelegung des Nutzers)
+- HTTPS-Oberfläche (Sender, Testen, WLAN)
+- vollständige Egress-Isolation
+- Persistenz gegen Bose-Mechanismen
+- SSH nur mit Stick
+- Notschalter
+
+Dokumentation: README, `docs/ARCHITEKTUR.md`, `docs/STREAMS.md`, `docs/TESTPROTOKOLL.md`, `docs/RESTORE.md`, `docs/BACKUP.md`, **`docs/DREHBUCH-LLM.md`** (vollständige Anleitung für andere Nutzer und ihre LLMs).
+
+**Befunde während der Umsetzung:**
+- Bei gestecktem LAN speichert die Firmware keine WLAN-Profile (`ADD_PROFILE_ETHERNET_PLUGGED_IN`), und NetManager schaltet ein abgeschaltetes eth0 nach ≈2 s selbst wieder ein → core hält eth0 während des Tests im 300-ms-Takt aus (getestet ✅).
+- Browser senden bei `Referrer-Policy: no-referrer` `Origin: null` → `same-origin`.
+- Datenverzeichnis muss `750 root:nogroup` sein (web liest auth.json als nobody).
+- Sperrzeit auf Nutzerwunsch 5 min (max. 1 h).
+- Sendernamen-Allowlist ohne `;`.
+- Gerätespezifische Kennungen (MAC, Account-ID) aus den Dateien entfernt. In einem älteren Commit der Git-Historie sind sie noch enthalten (Historie nicht umgeschrieben, das wäre ein Force-Push → Entscheidung des Nutzers).
+
+**Offen (nur physisch, Nutzer war nicht verfügbar):** siehe `docs/TESTPROTOKOLL.md` → „Offene Punkte“.
+1. Endgültiges Passwort selbst setzen.
+2. Hörprobe der neuen Standardbelegung, BT/AUX nach der Vollinstallation, Stromtrennung.
+3. Optional Mac-Mitschnitt.
+4. Endzustand (WLAN/Router, Stick abziehen, Internetfreigabe aus).

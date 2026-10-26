@@ -1,0 +1,50 @@
+# Testprotokoll (Referenzgerät SoundTouch 20, FW 27.0.1, 26.10.2026)
+
+Legende: ✅ bestanden · 👤 vom Nutzer physisch bestätigt · 🤖 automatisch bzw. vom Assistenten geprüft · ⏳ offen (nur physisch möglich, Nutzer war nicht verfügbar)
+
+## Gate und Machbarkeit
+| # | Test | Ergebnis |
+|---|---|---|
+| B1 | Vollbackup aller 13 MTD-Partitionen + `/mnt/nv` + `/etc` + Env, `shasum -c` | ✅ 🤖 alle OK, 0 Bad Blocks, 0 ECC-Fehler |
+| B2 | `uninstall.sh --dry-run`, `restore-nv.sh --dry-run` | ✅ 🤖 plausible Aktionen (vor der Installation 0 Abweichungen) |
+| K1 | Notschalter (Stick-Datei → Marker → Reboot → Originalzustand → reaktivieren) | ✅ 🤖 vor und nach der Vollinstallation |
+| K1.5 | BT, AUX, Fernbedienung nach mehreren Neustarts | ✅ 👤 |
+| M3 | LOCAL_INTERNET_RADIO über lokale BMX/Orion, Proxy-Weg, Display-Name, Gerät + Fernbedienung | ✅ 👤 (siehe `research/MACHBARKEIT.md`) |
+
+## Funktion
+| # | Test | Ergebnis |
+|---|---|---|
+| 5.2 | Tasten 1–6 an Gerät **und** Fernbedienung, richtiger Sender und Displayname | ✅ 👤 mit der ersten Standardbelegung. Die neue Standardbelegung (Nutzerliste) ist am Gerät gesetzt und 🤖 abgespielt (Proxy liefert je 0,5–1,2 MB in 30 s an den Player), ⏳ Hörprobe durch den Nutzer steht noch aus |
+| 5.3 | Umbenennen in der Weboberfläche wirkt sofort auf das Display | ✅ 👤 |
+| 5.3b | „Testen“ zeigt „abspielbar“ | ✅ 👤 und 🤖 alle 6 Sender TLS 1.3 (`docs/STREAMS.md`) |
+| 5.4 | BT, AUX, Lautstärke nach der Vollinstallation | ✅ 👤 BT/AUX/Lautstärke nach dem Machbarkeitstest bestätigt. ⏳ erneute Bestätigung nach der Vollinstallation offen |
+| 5.5 | Neustart: Presets, Regeln, Mounts, Dienste | ✅ 🤖 (`reboot`, mehrfach). ⏳ Stromtrennung mit der Vollinstallation nicht erneut geprüft (Stromtrennung mit `rc.local` in K1/Runde 1 ✅) |
+| 5.5b | Netzwechsel LAN → WLAN → LAN: Firewall-Regeln bleiben (Bose-Firewall bindet unsere Regeln ein) | ✅ 👤 + 🤖 |
+| 5.10 | WLAN-Liste, Profil per Oberfläche bei gestecktem LAN anlegen, Kabel ziehen → Hotspot, Radio läuft, Kabel stecken → LAN | ✅ 👤 + 🤖 (Profil per Oberfläche: „Verbindung erfolgreich getestet“) |
+| 5.11 | Ressourcen | ✅ 🤖 Leerlauf: core 5,7 MB + web 4,2 MB RSS, 0 % CPU. Wiedergabe 320 kbit/s: core 8,5 MB, strev 0 % CPU. 20 parallele Logins während der Wiedergabe: web bis 61 % CPU, RSS je ≈8,6 MB, **Wiedergabe ohne Unterbrechung**, Logins nacheinander (≈5 s je Login) |
+
+## Sicherheit (`scripts/test-web.sh --lockout` gegen das Gerät: 61/61 bestanden)
+| Bereich | Geprüft |
+|---|---|
+| TLS | 1.0/1.1 abgelehnt, 1.2/1.3 möglich, Zertifikat `notAfter=Dec 31 23:59:59 9999 GMT` |
+| Header | CSP `default-src 'none'`, `frame-ancestors 'none'`, XFO DENY, nosniff, Referrer-Policy same-origin, no-store, kein `<script>` |
+| Zugriff | ohne Sitzung → Login bzw. 403, Pfad-Traversal liefert keine Datei |
+| Login | ohne CSRF → 403, richtig → 303 + Cookie `__Host-` HttpOnly/Secure/SameSite=Strict, Sperre nach 5 Fehlversuchen (auch richtiges Passwort → 429) |
+| CSRF/Origin | falsches Token, fremder Origin und `Origin: null` → 403 |
+| Eingaben | Shell-Metazeichen, `$(id)`, Backticks, Pipes, `<script>`, Attribut-Ausbruch, `]]>&xxe;`, CRLF/Header-Injection, `javascript:`/`JaVaScRiPt:`/`file:`/`data:`/`ftp:`, Userinfo, fehlender Host, Großbuchstaben-Schema, 600 Zeichen → alle 422, Ausgabe escaped, Presets am Gerät unverändert |
+| Sitzung | Logout macht das Cookie ungültig. Leerlauf- und Absolut-Timeout per Unit-Test |
+| Unit-Tests | `go test ./...`: SHA-512-crypt (Spezifikations-Vektoren + Abgleich mit BusyBox `cryptpw`), PBKDF2, Passwortformat + χ²-Verteilung, Sessions, Rate-Limit, Validierung, XML-Escaping, Orion nur für konfigurierte URLs, interne API nur mit Token, Cloud-Stubs, WLAN-Parser |
+| SSH | ohne bzw. mit leerem Passwort abgelehnt, mit Passwort ok (`$6$rounds=100000$…`), Telnet geschlossen (Wächter), Kern-Port 8181 von außen geschlossen, nur 22 (mit Stick) und 443 offen |
+| Rechte | `strev web` läuft als uid 65534 (nobody) |
+
+## Isolation (am Gerät gemessen, 12 min inkl. Wiedergabe aller 6 Tasten und Standby)
+- Externe Verbindungen ausschließlich zu Stream-Servern, TCP 443: `edgeNN.streamonkey.net` (Duisburg/Oberhausen), `rhh.streamabc.net`/Hetzner (Hamburg), `rndfnk.com` (WDR), `simulatorradio.stream`. Im Standby keine.
+- DROP-Zähler der Egress-Firewall: **0**. Kein Prozess versuchte, ein nicht erlaubtes Ziel zu erreichen (`hosts`-Sperre + Override fangen die Bose-Dienste lokal ab: 109 Anfragen an die lokalen Stubs `/marge`, `/stats`).
+- NTP: 1 Anfrage an `ptbtime1.ptb.de` (192.53.103.108), Geräteuhr sekundengenau.
+- ⏳ **Ergänzend offen:** Mitschnitt am Mac (`scripts/capture.sh`, braucht `sudo`) über einen Kaltstart, um auch die DNS-Anfragen zu sehen. Erwartung: nur Sender- und PTB-Namen.
+
+## Offene Punkte für den Nutzer
+1. ⏳ **Endgültiges Passwort setzen** (bisher gilt das Einrichtungs-Passwort aus der Testphase): in Terminal.app `ssh -F scripts/ssh_config soundtouch /mnt/nv/strev/bin/strev passwd`, siehe Drehbuch Abschnitt 10.
+2. ⏳ Hörprobe der neuen Standard-Sender (Tasten 1–6), BT/AUX nach der Vollinstallation, einmal Netzstecker ziehen.
+3. ⏳ Optional: Mitschnitt am Mac (siehe oben).
+4. ⏳ Endzustand: Heim-WLAN in der Oberfläche hinterlegen (oder am Router per Kabel), LAN vom Mac trennen, Wartungs-Stick abziehen, Internetfreigabe aus.

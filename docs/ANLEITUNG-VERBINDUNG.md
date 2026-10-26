@@ -1,3 +1,5 @@
+> **Hinweis:** Dies ist die Anleitung aus Runde 1 für das Referenzgerät. Die vollständige, allgemeine Schritt-für-Schritt-Anleitung (auch für andere Nutzer und LLM-Assistenten) steht in [`DREHBUCH-LLM.md`](DREHBUCH-LLM.md).
+
 # Anleitung: Verbindung Mac ↔ SoundTouch 30 herstellen
 
 Ziel: Root-Shell auf dem Lautsprecher, ohne etwas am Gerät zu verändern. Methode: USB-Stick mit leerer Datei `remote_services` und direkte LAN-Verbindung zum Mac. Hintergrund: [`research/01-zugangsmethoden.md`](../research/01-zugangsmethoden.md).

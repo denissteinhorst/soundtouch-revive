@@ -1,12 +1,13 @@
 #!/bin/bash
 # Sicherheitstests gegen die Weboberfläche auf dem Gerät.
-# Aufruf: STREV_PW=<passwort> scripts/test-web.sh [--lockout]
+# Aufruf: scripts/test-web.sh [--lockout]   (Passwort aus $STREV_PW oder ~/.soundtouch-pw bzw. $STREV_PW_FILE)
 #   --lockout  testet zusätzlich die Sperre nach 5 Fehlversuchen (sperrt diesen Rechner danach 5 min!)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 HOST=$(ssh -G -F scripts/ssh_config soundtouch | awk '$1=="hostname"{print $2}')
 U="https://$HOST"
-PW="${STREV_PW:?STREV_PW setzen}"
+PW="${STREV_PW:-$(cat "${STREV_PW_FILE:-$HOME/.soundtouch-pw}" 2>/dev/null)}"
+[[ -n "$PW" ]] || { echo "FEHLER: Passwort fehlt (STREV_PW oder ~/.soundtouch-pw)"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 ok()  { echo "  OK    $*"; pass=$((pass+1)); }

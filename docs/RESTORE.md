@@ -23,7 +23,7 @@ scripts/uninstall.sh               # führt aus
 Voraussetzung: SSH-Zugang, mit dem Passwort oder per Notschalter (Stufe 2).
 
 ## Stufe 2 – Notschalter (ohne Netzwerk bzw. ohne Passwort)
-1. Auf einen FAT32-Stick (MBR, Boot-Flag, siehe `scripts/prepare-usb-stick.sh`) die leeren Dateien `remote_services` und `strev_aus` legen.
+1. Notschalter-Stick erstellen: `sudo bash scripts/prepare-usb-stick.sh diskN --notschalter` (FAT32, MBR, Boot-Flag, leere Dateien `remote_services` und `strev_aus`, keine macOS-Metadaten).
 2. Den Stick in die USB-A-Buchse stecken und den Netzstecker 10 s ziehen, dann wieder einstecken.
    Alternativ den Stick einfach im laufenden Betrieb einstecken.
 3. Spätestens 5 s nachdem der Stick erkannt wurde, setzt der Wächter in `rc.local` den Marker `/mnt/nv/strev_aus`, löscht die Override-XML und startet neu. Ab dann aktiviert `rc.local` beim Booten **nichts**: keine Dienste, keine Bind-Mounts, keine Firewall-Regeln. Das Gerät läuft wie im Original. Das Root-Passwort ist wieder leer, SSH/Telnet laufen über den Stick.
@@ -31,7 +31,7 @@ Voraussetzung: SSH-Zugang, mit dem Passwort oder per Notschalter (Stufe 2).
 
 Hinweis: Den Marker in `/mnt/nv` braucht es, weil der USB-Stick erst rund 4 s nach `rc.local` erkannt wird.
 
-Getestet: siehe [`TESTPROTOKOLL.md`](TESTPROTOKOLL.md) (K1 und Test 12).
+Getestet: siehe [`TESTPROTOKOLL.md`](TESTPROTOKOLL.md) (K1, vor und nach der Vollinstallation). Im Notschalter-Modus ist das root-Passwort leer, z. B. `STREV_PW_FILE=/dev/null SSH_ASKPASS=$PWD/scripts/askpass.sh SSH_ASKPASS_REQUIRE=force ssh -F scripts/ssh_config soundtouch`.
 
 ## Stufe 3 – `/mnt/nv` auf Dateiebene wiederherstellen
 ```

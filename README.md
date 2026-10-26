@@ -1,9 +1,77 @@
 # soundtouch-revive
 
-Wiederbelebung der Preset-Tasten eines Bose SoundTouch 20 (ursprünglich als SoundTouch 30 angenommen) nach der Abschaltung der Bose-Cloud (06.05.2026). Alles läuft lokal und ohne Cloud: Die 6 Presets spielen frei wählbare Internetradio-Streams, ein kleiner HTTPS-Webdienst auf dem Gerät dient zur Konfiguration.
+Bringt die **6 Preset-Tasten** eines Bose SoundTouch (getestet: SoundTouch 20, Firmware 27.0.1) nach der Abschaltung der Bose-Cloud am 06.05.2026 wieder zum Laufen. Alles läuft lokal auf dem Gerät:
 
-**Status:** Runde 1 (Recherche und Verbindung zum Gerät).
+- Tasten am Gerät und auf der Fernbedienung spielen je einen frei wählbaren Internetradio-Sender. Im Display steht der Sendername.
+- Eine kleine **HTTPS-Weboberfläche** (Deutsch, Passwort) zum Ändern der Sender und zum Einrichten des WLANs.
+- **Vollständig isoliert:** Das Gerät baut keine Verbindung mehr nach außen auf, nur zum gewählten Radiosender und zu den Zeitservern der PTB. Es greift nicht mehr auf Bose-Server zu.
+- Bluetooth, AUX, AirPlay (lokal) und die Fernbedienung funktionieren wie vorher. Spotify Connect und Alexa brauchen Internet-Dienste und sind deshalb abgeschaltet.
+- Das Root-Dateisystem der Firmware wird **nicht verändert**. Alles liegt auf der beschreibbaren Partition `/mnt/nv` und lässt sich per Notschalter-Stick sofort abschalten.
 
-- Plan und Fortschritt: [`docs/PLAN.md`](docs/PLAN.md)
-- Anleitung zur Verbindung: [`docs/ANLEITUNG-VERBINDUNG.md`](docs/ANLEITUNG-VERBINDUNG.md)
-- Recherche: [`research/`](research/)
+> **Schritt-für-Schritt-Anleitung für Menschen und LLM-Assistenten:** [`docs/DREHBUCH-LLM.md`](docs/DREHBUCH-LLM.md)
+
+## Was geändert wird und warum
+| Änderung | Zweck |
+|---|---|
+| `/mnt/nv/rc.local` | Offizieller Autostart-Haken der Firmware (wird von `/etc/init.d/shelby_local` aufgerufen) |
+| `/mnt/nv/OverrideSdkPrivateCfg.xml` | Leitet die Cloud-Adressen (BMX, marge, stats, updates) auf den lokalen Dienst um |
+| `/mnt/nv/strev/` | Programm `strev`, Skripte, Konfiguration, Zertifikat, Passwort-Hash |
+| Bind-Mounts über `/etc/hosts`, `/etc/shadow`, `/etc/ntpservers.txt`, `/etc/init.d/Firewalls/update_iptables` | Cloud-Hostnamen sperren, root-Passwort setzen, PTB-Zeitserver, eigene Firewall-Regeln dauerhaft halten (nur zur Laufzeit, Root-FS unverändert) |
+| iptables-Kette OUTPUT/STREV_OUT | Ausgehend ist nur das erlaubt, was die Radiowiedergabe braucht |
+
+Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Sender und Tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Testprotokoll: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md)
+
+## Installation (Kurzfassung)
+Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LAN-Kabel. Ausführlich mit allen Prüfpunkten steht es im [Drehbuch](docs/DREHBUCH-LLM.md).
+1. Wartungs-Stick erstellen: `sudo bash scripts/prepare-usb-stick.sh diskN` (MBR, FAT32, Boot-Flag, leere Datei `remote_services`).
+2. Stick in die USB-A-Buchse des SoundTouch, LAN-Kabel an den Mac, macOS-Internetfreigabe einschalten, Gerät stromlos neu starten.
+3. IP finden und in `scripts/ssh_config` eintragen (`HostName`). Prüfen mit `ssh -F scripts/ssh_config soundtouch id`.
+4. Backup: `scripts/backup.sh` (vor jeder Änderung, mit Prüfsummen).
+5. Installieren: `scripts/install.sh`. Das Passwort wird **einmal** angezeigt, sofort notieren.
+6. Im Browser `https://<Geräte-IP>/` öffnen, die Zertifikatswarnung bestätigen (Fingerabdruck vergleichen: `ssh … /mnt/nv/strev/bin/strev fingerprint`) und anmelden.
+
+**Neuinstallation nach einem Factory Reset:** Wartungs-Stick stecken, dann Schritte 3 und 5.
+
+## Bedienung der Weboberfläche
+- **Sender:** Für jede Taste Name (Display, max. 32 Zeichen) und Stream-URL (http/https, MP3/AAC) eintragen und auf **Speichern** klicken. Die Belegung wirkt sofort an Gerät und Fernbedienung. **Testen** prüft eine URL vom Gerät aus (Format, Bitrate, TLS, Weiterleitungen), ohne zu speichern.
+- **WLAN:** **WLANs suchen** listet die Netze in Reichweite (2,4 GHz). Netz wählen, Passwort eingeben, **Verbinden & testen** klicken. Der Test dauert etwa 1 Minute. Weil die Firmware bei gestecktem LAN keine Profile speichert, wird LAN dabei kurz abgeschaltet. Die Seite lädt sich danach selbst neu. Nur bei Erfolg wird das WLAN gespeichert. **LAN hat immer Vorrang**: Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN.
+- **Abmelden** beendet die Sitzung. Nach 15 Minuten ohne Aktivität ist man automatisch abgemeldet.
+
+## Passwort neu setzen
+Wartungs-Stick stecken, dann `scripts/passwort-neu.sh`. Das neue Passwort gilt für Weboberfläche und SSH und wird einmal angezeigt.
+**Passwort vergessen:** Notschalter (siehe unten) → das Gerät läuft im Originalzustand mit leerem root-Passwort → `ssh … /mnt/nv/strev/bin/strev passwd` → Notschalter zurücknehmen.
+
+## Wartung über SSH
+SSH ist **nur bei gestecktem Wartungs-Stick** erreichbar (Passwort = Web-Passwort). Ohne Stick ist im Heimnetz ausschließlich HTTPS offen. Telnet wird immer sofort beendet.
+`scripts/status.sh` zeigt den Zustand (Prozesse, Speicher, Firewall, Mounts, Presets, Logs).
+
+## Rollback / Restore
+| Stufe | Wann | Wie |
+|---|---|---|
+| 1 Deinstallation | Normalfall | `scripts/uninstall.sh --dry-run`, danach `scripts/uninstall.sh` |
+| 2 Notschalter | ohne Passwort, Gerät verhält sich falsch | Auf den Wartungs-Stick zusätzlich eine leere Datei `strev_aus` legen und einstecken (auch im Betrieb). Das Gerät startet nach ≤5 s neu und läuft im Originalzustand. Zurücknehmen: `rm /mnt/nv/strev_aus /media/sda1/strev_aus; reboot` |
+| 3 `/mnt/nv` zurückspielen | Bose-Einstellungen beschädigt | `scripts/restore-nv.sh --dry-run`, danach ohne `--dry-run` |
+| 4 Factory Reset | letzter Ausweg | Taste 1 + Lautstärke− beim Einstecken halten. Danach ggf. Neuinstallation |
+
+Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](docs/BACKUP.md).
+
+## Bekannte Einschränkungen und Risiken
+- **Browserwarnung:** Das Zertifikat ist selbstsigniert, beim ersten Aufruf einmal bestätigen. Es läuft nie ab.
+- **Login dauert 1–5 s** (PBKDF2 auf einem 600-MHz-ARM, gewollt).
+- **WLAN:** nur 2,4 GHz und WPA/WPA2. Beim Test ist das Gerät etwa 1 Minute nicht über LAN erreichbar, eine laufende Wiedergabe bricht ab. Gespeicherte WLAN-Profile lassen sich nicht einzeln löschen (Firmware), nur per Factory Reset.
+- **Streams:** kein HLS, keine reinen SHOUTcast-v1-Server.
+- **Langes Drücken** einer Preset-Taste speichert den laufenden Sender auf dieser Taste. Beim nächsten Neustart oder Speichern gilt wieder die Belegung aus der Weboberfläche.
+- **Spotify Connect und Alexa** sind wegen der Isolation aus.
+- **Telnet** startet die Firmware bei gestecktem Stick mit, der Wächter beendet es binnen 30 s. Den Stick nach der Wartung abziehen.
+- **Factory Reset:** ob er `/mnt/nv/strev` löscht, ist nicht getestet. Neu installieren lässt sich jederzeit.
+- **Firmware-Updates** gibt es nach dem Cloud-Ende ohnehin nicht mehr. Durch die Isolation sind sie zusätzlich blockiert.
+- Getestet auf **SoundTouch 20 (Firmware 27.0.1)**. SoundTouch 10/30/300 sind sehr ähnlich aufgebaut, aber ungetestet. Hinweise dazu stehen im Drehbuch.
+
+## Projektstruktur
+```
+src/        Go-Quellcode (strev) und Gerätedateien (src/device)
+scripts/    prepare-usb-stick, backup, build, install, uninstall, restore-nv, passwort-neu, status, test-web, capture
+docs/       Drehbuch, Architektur, Backup, Restore, Streams, Testprotokoll, Plan
+research/   Recherche, Geräteanalyse, Machbarkeitstest
+backup/     Geräte-Backups (nicht im Git)
+```

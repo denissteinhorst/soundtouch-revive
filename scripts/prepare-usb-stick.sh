@@ -1,8 +1,9 @@
 #!/bin/bash
 # Bereitet einen USB-Stick für die remote_services-Methode vor:
 # MBR, FAT32-Partition (4 GB) mit Boot-Flag, leere Datei remote_services, keine macOS-Metadaten.
-# Aufruf: sudo bash scripts/prepare-usb-stick.sh diskN [--nur-bereinigen]
-#   --nur-bereinigen: nicht neu partitionieren, nur Inhalt/Boot-Flag herstellen und prüfen
+# Aufruf: sudo bash scripts/prepare-usb-stick.sh diskN [--nur-bereinigen | --notschalter]
+#   --nur-bereinigen: nicht neu partitionieren, nur Inhalt/Boot-Flag herstellen und prüfen (nur remote_services)
+#   --notschalter:    wie --nur-bereinigen, zusätzlich leere Datei strev_aus (Notschalter, siehe docs/RESTORE.md)
 # Benötigt mtools (brew install mtools): macOS sperrt .Spotlight-V100 auf gemounteten
 # Volumes, deshalb wird der Inhalt ungemountet direkt auf der Partition bearbeitet.
 set -euo pipefail
@@ -32,7 +33,10 @@ echo "ALLE DATEN AUF DIESEM STICK GEHEN VERLOREN."
 read -r -p "Zum Fortfahren JA eingeben: " ANTWORT
 [[ "$ANTWORT" == "JA" ]] || { echo "Abgebrochen."; exit 1; }
 
-if [[ "$MODE" != "--nur-bereinigen" ]]; then
+case "$MODE" in ""|--nur-bereinigen|--notschalter) ;; *) echo "FEHLER: unbekannte Option $MODE"; exit 1 ;; esac
+KEEP="remote_services"
+[[ "$MODE" == "--notschalter" ]] && KEEP="remote_services strev_aus"
+if [[ -z "$MODE" ]]; then
   diskutil partitionDisk "/dev/$DISK" 2 MBR FAT32 BOSE 4G "Free Space" EMPTY R
 fi
 diskutil unmountDisk "/dev/$DISK"
@@ -43,22 +47,23 @@ diskutil unmountDisk "/dev/$DISK" >/dev/null
 fdisk "/dev/$DISK" | grep -qE '^ ?\*1:' || { echo "FEHLER: Boot-Flag nicht gesetzt"; fdisk "/dev/$DISK"; exit 1; }
 
 PART="/dev/${DISK}s1"
-# Alles außer remote_services entfernen (ungemountet, per mtools)
-"$MTOOLS/mdir" -a -b -i "$PART" ::/ 2>/dev/null | sed 's|^::/||' | while read -r NAME; do
-  [[ -z "$NAME" || "$NAME" == "remote_services" ]] && continue
+# Alles außer den gewünschten Dateien entfernen (ungemountet, per mtools)
+"$MTOOLS/mdir" -a -b -i "$PART" ::/ 2>/dev/null | sed 's|^::/||; s|/$||' | while read -r NAME; do
+  [[ -z "$NAME" ]] && continue
+  [[ " $KEEP " == *" $NAME "* ]] && continue
   echo "entferne: $NAME"
   "$MTOOLS/mdeltree" -i "$PART" "::/$NAME" 2>/dev/null || "$MTOOLS/mdel" -i "$PART" "::/$NAME"
 done
-# leere Datei remote_services sicherstellen
+# leere Dateien sicherstellen
 LEER=$(mktemp); : > "$LEER"
-"$MTOOLS/mcopy" -o -i "$PART" "$LEER" ::/remote_services
+for f in $KEEP; do "$MTOOLS/mcopy" -o -i "$PART" "$LEER" "::/$f"; done
 rm -f "$LEER"
 sync
 
 echo "--- Inhalt der Partition ---"
-LISTE=$("$MTOOLS/mdir" -a -b -i "$PART" ::/ | sed 's|^::/||')
-echo "$LISTE"
+LISTE=$("$MTOOLS/mdir" -a -b -i "$PART" ::/ | sed 's|^::/||' | sort | tr '\n' ' ' | sed 's/ $//')
 "$MTOOLS/mdir" -a -i "$PART" ::/
-[[ "$LISTE" == "remote_services" ]] || { echo "FEHLER: unerwarteter Inhalt auf dem Stick"; exit 1; }
+SOLL=$(echo $KEEP | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+[[ "$LISTE" == "$SOLL" ]] || { echo "FEHLER: unerwarteter Inhalt auf dem Stick ($LISTE)"; exit 1; }
 diskutil eject "/dev/$DISK"
-echo "OK: remote_services angelegt, Boot-Flag gesetzt, Stick ausgeworfen."
+echo "OK: $KEEP angelegt, Boot-Flag gesetzt, Stick ausgeworfen."
