@@ -591,3 +591,9 @@ Wie in der Projektvorgabe (PLAN.md aktualisieren, committen, `osascript`-Mitteil
   - Langes Drücken kopiert den laufenden Sender.
   - WLAN: Bose-Survey verweigert bei LAN, eigener `iw`-Scan geht. `AddWirelessProfile` (großes A) testet die Verbindung auch bei LAN.
 - Nutzerwunsch: keine TuneIn-Links, nur offizielle Sender-Adressen (Defaults erfüllen das bereits)
+- **Nutzerentscheidungen während Phase 4:**
+  - TLS-Zertifikat läuft nie ab (`notAfter = 99991231235959Z`, RFC 5280), Ziel „Set & Forget“.
+  - **SSH nur mit gestecktem Wartungs-Stick** (`remote_services`), dann mit Passwort. strev startet keinen sshd. Der Wächter beendet `telnetd` immer und `sshd`, sobald der Stick fehlt.
+  - Ohne Stick ist im Heimnetz nur HTTPS offen.
+- Befund: BusyBox `cryptpw` kürzt das Salt bei `rounds=` auf 2 Zeichen → eigene SHA-512-crypt-Implementierung (geprüft gegen die Spezifikations-Vektoren und gegen `cryptpw` ohne rounds).
+- Sendernamen-Allowlist ohne `;`
