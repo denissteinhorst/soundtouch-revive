@@ -31,8 +31,12 @@ type Overlay struct {
 	done   chan struct{}
 }
 
-// NewOverlay mit 250-ms-Prüfintervall.
-func NewOverlay(fb *FB) *Overlay { return &Overlay{FB: fb, Tick: 250 * time.Millisecond} }
+// MinTick begrenzt Prüf- und Schreibrate auf höchstens 20 pro Sekunde. Ein 10-ms-Intervall hat das
+// OLED-Panel (SPI) bei gleichzeitigen Bose-Neuzeichnungen zum Absturz gebracht (schwarz bis zum Neustart).
+const MinTick = 50 * time.Millisecond
+
+// NewOverlay mit 50-ms-Prüfintervall (20/s).
+func NewOverlay(fb *FB) *Overlay { return &Overlay{FB: fb, Tick: MinTick} }
 
 // Show startet eine Szene (eine laufende wird beendet und ihr Ausgangsbild wiederhergestellt).
 func (o *Overlay) Show(s Scene) {
@@ -85,7 +89,11 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 	}
 	end := time.Now().Add(total)
 	log.Printf("display: Szene %q für %s", s.Name, total.Round(time.Second))
-	t := time.NewTicker(o.Tick)
+	tick := o.Tick
+	if tick < MinTick && o.FB.Path == "/dev/fb0" {
+		tick = MinTick
+	}
+	t := time.NewTicker(tick)
 	defer t.Stop()
 	defer func() {
 		if err := o.FB.Write(bose); err != nil {
@@ -108,9 +116,10 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				cur, err := o.FB.Read()
-				if err == nil && !Equal(cur, f.Img) {
-					bose = Clone(cur) // Bose hat neu gezeichnet: merken und wieder überdecken
+				if same, err := o.FB.Matches(f.Img); err == nil && !same {
+					if cur, err := o.FB.Read(); err == nil {
+						bose = cur // Bose hat neu gezeichnet: merken und sofort wieder überdecken
+					}
 					_ = o.FB.Write(f.Img)
 				}
 			}

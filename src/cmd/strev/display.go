@@ -61,6 +61,19 @@ func runDisplay(args []string) {
 		}
 		b, _ := json.Marshal(map[string]any{"text": t, "seconds": *sec})
 		call(http.MethodPost, "/internal/display/text", "application/json", bytes.NewReader(b))
+	case "layout":
+		fs := flag.NewFlagSet("layout", flag.ExitOnError)
+		sec := fs.Float64("s", 10, "Anzeigedauer in Sekunden")
+		_ = fs.Parse(args[1:])
+		if fs.NArg() != 1 {
+			log.Fatal(`Aufruf: strev display layout [-s Sekunden] '{"elements":[…]}'`)
+		}
+		var l display.Layout
+		if err := json.Unmarshal([]byte(fs.Arg(0)), &l); err != nil {
+			log.Fatalf("Layout-JSON ungültig: %v", err)
+		}
+		b, _ := json.Marshal(map[string]any{"layout": l, "seconds": *sec})
+		call(http.MethodPost, "/internal/display/layout", "application/json", bytes.NewReader(b))
 	case "png":
 		fs := flag.NewFlagSet("png", flag.ExitOnError)
 		sec := fs.Float64("s", 10, "Anzeigedauer in Sekunden")

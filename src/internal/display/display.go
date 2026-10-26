@@ -16,12 +16,33 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
-// FB ist der Framebuffer.
+// FB ist der Framebuffer. Die Datei bleibt offen, damit das Overlay sehr oft prüfen kann.
 type FB struct {
 	Path string
 	W, H int
+
+	mu        sync.Mutex
+	f         *os.File
+	buf       []byte
+	lastWrite time.Time
+}
+
+// minWriteGap begrenzt Schreibvorgänge auf das Panel auf höchstens 20 pro Sekunde.
+const minWriteGap = 50 * time.Millisecond
+
+func (f *FB) file() (*os.File, error) {
+	if f.f == nil {
+		fd, err := os.OpenFile(f.Path, os.O_RDWR, 0)
+		if err != nil {
+			return nil, err
+		}
+		f.f = fd
+	}
+	return f.f, nil
 }
 
 // OpenFB liest die Geometrie aus /sys/class/graphics/<name>.
@@ -49,16 +70,44 @@ func OpenFB(dev, sys string) (*FB, error) {
 	return &FB{Path: dev, W: W, H: H}, nil
 }
 
-// Read liefert den aktuellen Inhalt.
+// Read liefert eine Kopie des aktuellen Inhalts.
 func (f *FB) Read() (*image.Gray, error) {
-	b, err := os.ReadFile(f.Path)
-	if err != nil {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.readLocked(); err != nil {
 		return nil, err
 	}
-	if len(b) < f.W*f.H {
-		return nil, errors.New("Framebuffer zu kurz")
+	pix := make([]byte, len(f.buf))
+	copy(pix, f.buf)
+	return &image.Gray{Pix: pix, Stride: f.W, Rect: image.Rect(0, 0, f.W, f.H)}, nil
+}
+
+func (f *FB) readLocked() error {
+	fd, err := f.file()
+	if err != nil {
+		return err
 	}
-	return &image.Gray{Pix: b[:f.W*f.H], Stride: f.W, Rect: image.Rect(0, 0, f.W, f.H)}, nil
+	if len(f.buf) != f.W*f.H {
+		f.buf = make([]byte, f.W*f.H)
+	}
+	n, err := fd.ReadAt(f.buf, 0)
+	if n < len(f.buf) {
+		if err == nil {
+			err = errors.New("Framebuffer zu kurz")
+		}
+		return err
+	}
+	return nil
+}
+
+// Matches prüft ohne Kopie, ob das Display gerade img zeigt.
+func (f *FB) Matches(img *image.Gray) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.readLocked(); err != nil {
+		return false, err
+	}
+	return bytes.Equal(f.buf, img.Pix), nil
 }
 
 // Write schreibt ein Bild in Displaygröße.
@@ -66,12 +115,17 @@ func (f *FB) Write(img *image.Gray) error {
 	if img.Rect.Dx() != f.W || img.Rect.Dy() != f.H || img.Stride != f.W {
 		return errors.New("Bildgröße passt nicht zum Display")
 	}
-	fd, err := os.OpenFile(f.Path, os.O_WRONLY, 0)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fd, err := f.file()
 	if err != nil {
 		return err
 	}
-	defer fd.Close()
+	if d := minWriteGap - time.Since(f.lastWrite); d > 0 && f.Path == "/dev/fb0" {
+		time.Sleep(d)
+	}
 	_, err = fd.WriteAt(img.Pix, 0)
+	f.lastWrite = time.Now()
 	return err
 }
 

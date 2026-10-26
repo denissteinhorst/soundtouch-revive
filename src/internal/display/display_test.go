@@ -109,3 +109,22 @@ func TestFromPNG(t *testing.T) {
 		t.Error("ungültiges PNG akzeptiert")
 	}
 }
+
+func TestCountdownShrinks(t *testing.T) {
+	base := image.NewGray(image.Rect(0, 0, 128, 100))
+	fr := Countdown{Seconds: 60}.Frames(base, false)
+	if len(fr) != 61 {
+		t.Fatalf("%d Frames", len(fr))
+	}
+	prev := 1 << 30
+	for i, f := range fr {
+		n := lit(f.Img)
+		if n > prev {
+			t.Fatalf("Frame %d breiter als der vorige", i)
+		}
+		prev = n
+	}
+	if lit(fr[0].Img) != 128*4 || lit(fr[60].Img) != 0 {
+		t.Fatalf("Start %d, Ende %d", lit(fr[0].Img), lit(fr[60].Img))
+	}
+}

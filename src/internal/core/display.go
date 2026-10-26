@@ -24,6 +24,7 @@ func (s *Server) DisplayRoutes(m *http.ServeMux) {
 	}
 	m.HandleFunc("POST /internal/display/text", s.auth(s.displayText))
 	m.HandleFunc("POST /internal/display/png", s.auth(s.displayPNG))
+	m.HandleFunc("POST /internal/display/layout", s.auth(s.displayLayout))
 	m.HandleFunc("GET /internal/display/snapshot", s.auth(s.displaySnapshot))
 	m.HandleFunc("POST /internal/display/clear", s.auth(func(w http.ResponseWriter, r *http.Request) {
 		s.Display.Stop()
@@ -58,6 +59,30 @@ func (s *Server) displayText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Display.Show(display.Scene{Name: "text", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) displayLayout(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Layout  display.Layout `json:"layout"`
+		Seconds float64        `json:"seconds"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 32<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ungültige Anfrage: " + err.Error()})
+		return
+	}
+	img, err := s.Fonts.RenderLayout(req.Layout, s.Display.FB.W, s.Display.FB.H)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		return
+	}
+	if c := req.Layout.Countdown; c != nil {
+		s.Display.Show(display.Scene{Name: "layout", Frames: c.Frames(img, req.Layout.Invert), Total: time.Duration(c.Seconds) * time.Second})
+	} else {
+		s.Display.Show(display.Scene{Name: "layout", Frames: []display.Frame{{Img: img}}, Total: clampSeconds(req.Seconds)})
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
