@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -39,7 +40,23 @@ type Server struct {
 
 	syncMu sync.Mutex
 	wifiMu sync.Mutex
+
+	resMu      sync.Mutex
+	wifiResult WifiResult
 }
+
+// WifiResult ist das Ergebnis des letzten WLAN-Tests.
+type WifiResult struct {
+	Running  bool      `json:"running"`
+	Done     bool      `json:"done"`
+	OK       bool      `json:"ok"`
+	SSID     string    `json:"ssid"`
+	Message  string    `json:"message"`
+	Finished time.Time `json:"finished"`
+}
+
+// WifiTestMarker zeigt dem Wächter in strev-boot.sh, dass eth0 absichtlich kurz aus ist.
+const WifiTestMarker = "/var/volatile/strev/wifitest"
 
 // Load liest die Konfiguration (Defaults, falls nicht vorhanden).
 func (s *Server) Load() error {
@@ -96,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /internal/wifi/scan", s.auth(s.wifiScan))
 	m.HandleFunc("POST /internal/wifi/connect", s.auth(s.wifiConnect))
 	m.HandleFunc("GET /internal/wifi/status", s.auth(s.wifiStatus))
+	m.HandleFunc("GET /internal/wifi/result", s.auth(s.wifiResultGet))
 
 	// Alles andere (marge, stats, updates, unbekannte Pfade): schnelle 404, damit BoseApp nicht wartet.
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -328,15 +346,79 @@ func (s *Server) wifiConnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "Es läuft bereits ein Verbindungstest. Bitte kurz warten."})
 		return
 	}
-	defer s.wifiMu.Unlock()
-	log.Printf("wifi: teste Profil (SSID-Länge %d)", len(req.SSID))
-	if err := s.Bose.AddWirelessProfile(r.Context(), req.SSID, req.Password, req.Security); err != nil {
-		log.Printf("wifi: fehlgeschlagen: %v", err)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": bose.WifiReason(err)})
-		return
+	s.setWifiResult(WifiResult{Running: true, SSID: req.SSID, Message: "Test läuft …"})
+	go func() {
+		defer s.wifiMu.Unlock()
+		s.runWifiTest(req.SSID, req.Password, req.Security)
+	}()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": true,
+		"message": "Der Test läuft (ca. 1 Minute). Währenddessen ist die Oberfläche über LAN nicht erreichbar. Danach diese Seite neu laden."})
+}
+
+func (s *Server) setWifiResult(r WifiResult) {
+	s.resMu.Lock()
+	s.wifiResult = r
+	s.resMu.Unlock()
+}
+
+// runWifiTest legt das Profil an. Bei gestecktem LAN-Kabel speichert die Firmware keine Profile
+// (ADD_PROFILE_ETHERNET_PLUGGED_IN), daher wird eth0 für die Dauer des Tests per Software
+// abgeschaltet und danach garantiert wieder eingeschaltet.
+func (s *Server) runWifiTest(ssid, password, security string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
+	defer cancel()
+	time.Sleep(2 * time.Second) // Antwort an den Browser zuerst ausliefern
+	ethDown := false
+	if ifs, _, err := s.Bose.NetworkInfo(ctx); err == nil {
+		for _, i := range ifs {
+			if i.Name == "eth0" && i.State == "NETWORK_ETHERNET_CONNECTED" {
+				ethDown = true
+			}
+		}
 	}
-	log.Printf("wifi: Profil gespeichert")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Verbindung erfolgreich getestet, das WLAN ist gespeichert."})
+	if ethDown {
+		_ = os.WriteFile(WifiTestMarker, []byte(time.Now().Format(time.RFC3339)), 0o644)
+		up := func() {
+			if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "up").CombinedOutput(); err != nil {
+				log.Printf("wifi: eth0 up: %v %s", err, out)
+			}
+			os.Remove(WifiTestMarker)
+			log.Printf("wifi: eth0 wieder eingeschaltet")
+		}
+		safety := time.AfterFunc(120*time.Second, up)
+		defer func() { safety.Stop(); up() }()
+		log.Printf("wifi: eth0 für den Test abgeschaltet")
+		if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "down").CombinedOutput(); err != nil {
+			log.Printf("wifi: eth0 down: %v %s", err, out)
+		}
+		time.Sleep(4 * time.Second)
+	}
+	log.Printf("wifi: teste Profil (SSID-Länge %d)", len(ssid))
+	err := s.Bose.AddWirelessProfile(ctx, ssid, password, security)
+	res := WifiResult{Done: true, SSID: ssid, Finished: time.Now()}
+	if err != nil {
+		log.Printf("wifi: fehlgeschlagen: %v", err)
+		res.Message = bose.WifiReason(err)
+	} else {
+		log.Printf("wifi: Profil gespeichert")
+		res.OK = true
+		res.Message = "Verbindung erfolgreich getestet, das WLAN ist gespeichert. Ohne LAN-Kabel verbindet sich das Gerät damit."
+	}
+	s.setWifiResult(res)
+}
+
+func (s *Server) ipBin() string {
+	if s.WiFi != nil && s.WiFi.IP != "" {
+		return s.WiFi.IP
+	}
+	return "/sbin/ip"
+}
+
+func (s *Server) wifiResultGet(w http.ResponseWriter, r *http.Request) {
+	s.resMu.Lock()
+	res := s.wifiResult
+	s.resMu.Unlock()
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) wifiStatus(w http.ResponseWriter, r *http.Request) {

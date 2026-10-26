@@ -52,6 +52,12 @@ respawn web $S/bin/strev web
     cmp -s $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml || {
       cp $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml; log "Wächter: Override-XML wiederhergestellt"
     }
+    # eth0 nie dauerhaft aus lassen (strev core schaltet es nur während eines WLAN-Tests kurz ab)
+    if ! ip link show eth0 | grep -q "[<,]UP[,>]"; then
+      if [ ! -e $V/wifitest ] || [ -n "$(find $V/wifitest -mmin +3 2>/dev/null)" ]; then
+        ip link set eth0 up; rm -f $V/wifitest; log "Wächter: eth0 wieder eingeschaltet"
+      fi
+    fi
     pidof telnetd >/dev/null && { killall telnetd; log "Wächter: telnetd beendet"; }
     if [ ! -e /media/sda1/remote_services ] && pidof sshd >/dev/null; then
       killall sshd; log "Wächter: sshd beendet (kein Wartungs-Stick)"

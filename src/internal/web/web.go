@@ -432,6 +432,14 @@ func (s *Server) wlanData(r *http.Request, ss *auth.Session) map[string]any {
 	} else {
 		data["Error"] = "Netzwerkstatus nicht verfügbar."
 	}
+	var wr struct {
+		Running, Done, OK bool
+		SSID, Message     string
+		Finished          time.Time
+	}
+	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/result", nil, &wr); err == nil && (wr.Running || wr.Done) {
+		data["WifiResult"] = wr
+	}
 	s.scanMu.Lock()
 	data["Networks"] = s.lastScan
 	s.scanMu.Unlock()
@@ -494,6 +502,7 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 	}
 	var res struct {
 		OK      bool   `json:"ok"`
+		Started bool   `json:"started"`
 		Message string `json:"message"`
 	}
 	_, err := s.core(r.Context(), http.MethodPost, "/internal/wifi/connect", map[string]string{"ssid": ssid, "password": pw, "security": sec}, &res)
@@ -503,6 +512,7 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		data["Error"] = "Test fehlgeschlagen: " + err.Error()
 	case res.OK:
 		data["Info"] = res.Message
+		delete(data, "WifiResult")
 	default:
 		data["Error"] = res.Message
 	}

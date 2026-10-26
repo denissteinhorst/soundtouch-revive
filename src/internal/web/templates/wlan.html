@@ -11,6 +11,14 @@
   {{end}}
 </section>
 
+{{with .WifiResult}}
+<section class="card">
+  <h2>Letzter WLAN-Test</h2>
+  {{if .Running}}<p class="msg">Der Test für „{{.SSID}}“ läuft noch. Bitte in einigen Sekunden neu laden.</p>
+  {{else}}<p class="msg {{if .OK}}ok{{else}}err{{end}}">„{{.SSID}}“: {{.Message}}</p>{{end}}
+</section>
+{{end}}
+
 <section class="card">
   <h2>WLAN hinzufügen</h2>
   <form method="post" action="/wlan/scan" class="inline">
@@ -39,7 +47,7 @@
     <label for="wpw">WLAN-Passwort</label>
     <input id="wpw" name="password" type="password" maxlength="64" autocomplete="off">
     <button type="submit" class="primary">Verbinden &amp; testen</button>
-    <p class="hint">Der Test dauert bis zu 40 Sekunden und kann eine laufende Wiedergabe unterbrechen. Nur bei Erfolg wird das WLAN gespeichert. <strong>Wichtig:</strong> Bei gestecktem LAN-Kabel speichert die Bose-Firmware keine WLAN-Profile – zum Hinzufügen das Kabel ziehen (Oberfläche dann über ein bekanntes WLAN oder per Micro-USB-Kabel unter https://203.0.113.1).</p>
+    <p class="hint">Der Test dauert etwa eine Minute und unterbricht eine laufende Wiedergabe. Weil die Bose-Firmware bei gestecktem LAN-Kabel keine WLAN-Profile speichert, wird LAN dafür kurz abgeschaltet – die Oberfläche ist dann eine Minute lang nicht erreichbar. Danach die Seite neu laden. Nur bei Erfolg wird das WLAN gespeichert.</p>
   </form>
 </section>
 {{template "foot" .}}

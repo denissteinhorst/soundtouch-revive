@@ -210,7 +210,7 @@ func WifiReason(err error) string {
 	}
 	switch {
 	case strings.Contains(ae.Text, "ETHERNET_PLUGGED_IN"):
-		return "Die Verbindung zum WLAN hat funktioniert, aber bei gestecktem LAN-Kabel speichert die Bose-Firmware keine WLAN-Profile. Bitte LAN-Kabel ziehen und das WLAN dann erneut hinzufügen – die Oberfläche ist danach über ein bekanntes WLAN (https://Bose-SM2-yyyyyyyyyyyy.local) oder per Micro-USB-Kabel unter https://203.0.113.1 erreichbar."
+		return "Die Firmware hat das Profil nicht gespeichert, weil LAN aktiv war. Bitte erneut versuchen."
 	case strings.Contains(ae.Text, "SSID_NOT_FOUND"):
 		return "Das WLAN wurde nicht gefunden (außer Reichweite oder falscher Name)."
 	case strings.Contains(ae.Text, "AUTHENTICATION_FAILED"), strings.Contains(ae.Text, "INCORRECT_SECURITY"):
