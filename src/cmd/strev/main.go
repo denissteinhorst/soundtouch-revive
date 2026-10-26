@@ -75,6 +75,7 @@ func runCore(args []string) {
 	cfgPath := fs.String("config", filepath.Join(baseDir, "data/config.json"), "Konfiguration")
 	iptables := fs.String("iptables", "/usr/sbin/iptables", "iptables (leer = keine Firewall-Steuerung)")
 	bootSec := fs.Int("boot-screen", 60, "Boot-Bildschirm (Adresse + Sitzungspasswort) so viele Sekunden zeigen (0 = aus)")
+	idle := fs.Bool("idle-screen", true, "im Standby Matrix-Regen mit Uhr statt der Bose-Uhr zeigen")
 	_ = fs.Parse(args)
 
 	f := fw.New(*iptables)
@@ -122,6 +123,9 @@ func runCore(args []string) {
 			log.Printf("session: %v", err)
 		}
 		go s.BootScreen(context.Background(), *bootSec)
+	}
+	if *idle {
+		go s.IdleLoop(context.Background())
 	}
 	go func() {
 		for range time.Tick(30 * time.Second) {

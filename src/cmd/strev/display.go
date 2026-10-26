@@ -80,7 +80,7 @@ func runDisplay(args []string) {
 		fps := fs.Int("fps", 12, "Bilder pro Sekunde (max. 15)")
 		_ = fs.Parse(args[1:])
 		if fs.NArg() != 1 {
-			log.Fatal("Aufruf: strev display effect [-s Sekunden] [-fps n] matrix")
+			log.Fatal("Aufruf: strev display effect [-s Sekunden] [-fps n] matrix|matrix-clock")
 		}
 		b, _ := json.Marshal(map[string]any{"name": fs.Arg(0), "seconds": *sec, "fps": *fps})
 		call(http.MethodPost, "/internal/display/effect", "application/json", bytes.NewReader(b))

@@ -22,6 +22,8 @@ type Scene struct {
 	Total   time.Duration // Gesamtdauer; 0 = einmal alle Frames
 	Restore bool          // am Ende den Displayinhalt von vorher zurückschreiben
 	OnDone  func()        // wird nach dem Ende (auch bei Abbruch) aufgerufen
+	// More liefert nach dem letzten Bild die nächsten Bilder (nahtlos, ohne Pause); nil oder leer = Ende.
+	More func() []Frame
 }
 
 // Overlay zeigt Szenen an. Es schreibt NUR zu den Bildwechseln und liest/überschreibt nicht
@@ -228,6 +230,12 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 			return
 		}
 		i++
+		if i >= len(s.Frames) && s.More != nil {
+			if nf := s.More(); len(nf) > 0 {
+				s.Frames, i = nf, 0
+				continue
+			}
+		}
 		if i >= len(s.Frames) {
 			if !s.Loop {
 				// letztes Bild bis zum Ende stehen lassen (mit Wächter)

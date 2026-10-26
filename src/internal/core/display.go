@@ -61,7 +61,9 @@ func (s *Server) ShowScene(sc display.Scene) {
 	}
 	stopWatch := make(chan struct{})
 	sc.Restore = false
+	s.setScene(sc.Name, time.Now().Add(sc.Total))
 	sc.OnDone = func() {
+		s.setScene("", time.Time{})
 		close(stopWatch)
 		if clockWasOn {
 			if err := s.Bose.SetClockEnabled(context.Background(), true); err != nil {
@@ -171,8 +173,12 @@ func (s *Server) displayEffect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Name {
-	case "matrix":
-		frames, err := s.Fonts.MatrixFrames(s.Display.FB.W, s.Display.FB.H, req.Seconds, req.FPS)
+	case "matrix", "matrix-clock":
+		gen := s.Fonts.MatrixFrames
+		if req.Name == "matrix-clock" {
+			gen = s.Fonts.MatrixClockFrames
+		}
+		frames, err := gen(s.Display.FB.W, s.Display.FB.H, req.Seconds, req.FPS)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -181,9 +187,9 @@ func (s *Server) displayEffect(w http.ResponseWriter, r *http.Request) {
 		for _, f := range frames {
 			total += f.Dur
 		}
-		s.ShowScene(display.Scene{Name: "matrix", Frames: frames, Total: total})
+		s.ShowScene(display.Scene{Name: req.Name, Frames: frames, Total: total})
 	default:
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "unbekannter Effekt (verfügbar: matrix)"})
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "unbekannter Effekt (verfügbar: matrix, matrix-clock)"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -268,4 +274,103 @@ func (s *Server) BootScreen(ctx context.Context, seconds int) {
 		time.Sleep(3 * time.Second)
 	}
 	log.Printf("display: keine IP-Adresse nach 3 min, Boot-Anzeige entfällt")
+}
+
+func (s *Server) setScene(n string, end time.Time) {
+	s.sceneMu.Lock()
+	s.sceneName, s.sceneEnd = n, end
+	s.sceneMu.Unlock()
+}
+
+func (s *Server) currentScene() (string, time.Time) {
+	s.sceneMu.Lock()
+	defer s.sceneMu.Unlock()
+	return s.sceneName, s.sceneEnd
+}
+
+const (
+	idleScene = "idle"
+	idleChunk = 30 // Sekunden pro Abschnitt (≈4,5 MB Bilder; der nächste wird im Voraus berechnet)
+	idleFPS   = 12
+)
+
+// IdleLoop zeigt im Standby den Idle-Bildschirm (Matrix-Regen mit Uhr) statt der Bose-Uhr.
+// Die Bilder enthalten die Uhrzeit fest eingebaut, deshalb werden sie in Abschnitten berechnet;
+// der nächste Abschnitt liegt schon fertig, wenn der vorige endet (Scene.More, keine Pause, in der
+// Bose dazwischenzeichnen könnte). Eigene Szenen (Boot-Bildschirm, `strev display …`) haben Vorrang;
+// kurz vor ihrem Ende wird der Idle-Bildschirm vorbereitet und schließt nahtlos an.
+// Beim Einschalten des Geräts endet die Szene durch ShowScene.
+func (s *Server) IdleLoop(ctx context.Context) {
+	if s.Display == nil {
+		return
+	}
+	w, h := s.Display.FB.W, s.Display.FB.H
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cur, end := s.currentScene()
+		if cur == idleScene || (cur != "" && time.Until(end) > 4*time.Second) {
+			continue
+		}
+		if standby, err := s.Bose.Standby(ctx); err != nil || !standby {
+			continue
+		}
+		t0 := time.Now()
+		if cur != "" {
+			t0 = end
+		}
+		// gen berechnet den Abschnitt ab t0 und lässt Bilder weg, deren Zeit schon vorbei ist
+		gen := func(t0 time.Time) ([]display.Frame, time.Time) {
+			fr, err := s.Fonts.MatrixClockFramesFrom(w, h, idleChunk, idleFPS, t0)
+			if err != nil || len(fr) == 0 {
+				log.Printf("display: Idle-Bildschirm: %v", err)
+				return nil, t0
+			}
+			next := t0.Add(time.Duration(len(fr)) * fr[0].Dur)
+			if skip := int(time.Since(t0) / fr[0].Dur); skip > 0 {
+				if skip >= len(fr) {
+					return nil, next
+				}
+				fr = fr[skip:]
+			}
+			return fr, next
+		}
+		first, next := gen(t0)
+		if first == nil {
+			continue
+		}
+		if d := time.Until(t0); d > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(d):
+			}
+		}
+		if c, _ := s.currentScene(); c != cur {
+			continue // währenddessen hat sich etwas geändert
+		}
+		pending := make(chan []display.Frame, 1)
+		start := func() {
+			n0 := next
+			go func() {
+				fr, nx := gen(n0)
+				next = nx // nur vom jeweils einen Hintergrundlauf gesetzt, gelesen erst nach dem Empfang
+				pending <- fr
+			}()
+		}
+		start()
+		more := func() []display.Frame {
+			fr := <-pending
+			if fr != nil {
+				start()
+			}
+			return fr
+		}
+		s.ShowScene(display.Scene{Name: idleScene, Frames: first, Total: 24 * time.Hour, More: more})
+	}
 }

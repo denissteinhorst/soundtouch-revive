@@ -51,6 +51,10 @@ type Server struct {
 	wifiResult WifiResult
 
 	sess session
+
+	sceneMu   sync.Mutex
+	sceneName string // Name der laufenden Szene ("" = keine)
+	sceneEnd  time.Time
 }
 
 // WifiResult ist das Ergebnis des letzten WLAN-Tests.
