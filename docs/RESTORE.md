@@ -6,7 +6,7 @@ soundtouch-revive verändert **nur** Dateien auf der beschreibbaren Partition `/
 - `/mnt/nv/strev/`
 - die Presets, die BoseApp selbst verwaltet
 
-Root-FS, Kernel, Bootloader und alle anderen NAND-Partitionen werden nie beschrieben. Systemdateien wie `/etc/shadow` oder `/etc/hosts` werden nur zur Laufzeit per Bind-Mount überlagert. Nach dem Abschalten (Stufe 1 oder 2) ist das Original sofort wieder aktiv.
+Root-FS, Kernel, Bootloader und alle anderen NAND-Partitionen werden nie beschrieben. Systemdateien wie `/etc/hosts` werden nur zur Laufzeit per Bind-Mount überlagert. Nach dem Abschalten (Stufe 1 oder 2) ist das Original sofort wieder aktiv.
 
 ## Stufe 1 – Deinstallation (Normalfall)
 ```
@@ -31,7 +31,7 @@ Voraussetzung: SSH-Zugang, mit dem Passwort oder per Notschalter (Stufe 2).
 
 Hinweis: Den Marker in `/mnt/nv` braucht es, weil der USB-Stick erst rund 4 s nach `rc.local` erkannt wird.
 
-Getestet: siehe [`TESTPROTOKOLL.md`](TESTPROTOKOLL.md) (K1, vor und nach der Vollinstallation). Im Notschalter-Modus ist das root-Passwort leer, z. B. `STREV_PW_FILE=/dev/null SSH_ASKPASS=$PWD/scripts/askpass.sh SSH_ASKPASS_REQUIRE=force ssh -F scripts/ssh_config soundtouch`.
+Getestet: siehe [`TESTPROTOKOLL.md`](TESTPROTOKOLL.md) (K1, vor und nach der Vollinstallation). SSH ist in jedem Modus ohne Passwort (nur mit Stick): `ssh -F scripts/ssh_config soundtouch`, bei einer Passwortabfrage einfach Enter drücken.
 
 ## Stufe 3 – `/mnt/nv` auf Dateiebene wiederherstellen
 ```

@@ -44,7 +44,17 @@ Legende: ✅ bestanden · 👤 vom Nutzer physisch bestätigt · 🤖 automatisc
 - ⏳ **Ergänzend offen:** Mitschnitt am Mac (`scripts/capture.sh`, braucht `sudo`) über einen Kaltstart, um auch die DNS-Anfragen zu sehen. Erwartung: nur Sender- und PTB-Namen.
 
 ## Offene Punkte für den Nutzer
-1. ⏳ **Endgültiges Passwort setzen** (bisher gilt das Einrichtungs-Passwort aus der Testphase): in Terminal.app `ssh -F scripts/ssh_config soundtouch /mnt/nv/strev/bin/strev passwd`, siehe Drehbuch Abschnitt 10.
+1. ✅ Passwortkonzept umgestellt (Nutzerentscheidung): Sitzungspasswort `NNNN-NNNN` pro Start im Display, SSH ohne Passwort nur mit Stick. Kein dauerhaftes Passwort mehr nötig.
 2. ⏳ Hörprobe der neuen Standard-Sender (Tasten 1–6), BT/AUX nach der Vollinstallation, einmal Netzstecker ziehen.
 3. ⏳ Optional: Mitschnitt am Mac (siehe oben).
 4. ⏳ Endzustand: Heim-WLAN in der Oberfläche hinterlegen (oder am Router per Kabel), LAN vom Mac trennen, Wartungs-Stick abziehen, Internetfreigabe aus.
+
+## Nachtrag 26.10.2026 abends: Display und Sitzungspasswort
+| Test | Ergebnis |
+|---|---|
+| Boot-Bildschirm (Marke, Konfiguration, Linie, `https://<IP>`, Sitzungspasswort mit Null-Schrägstrich, Countdown 60 s) | ✅ 👤 flackerfrei, korrekt abgelaufen |
+| Display-Overlay per write() mit 10/50 ms Korrektur | ❌ OLED-Controller hängt (schwarz bis stromlos) → ersetzt durch mmap-Wächter |
+| mmap-Wächter 20 ms / 4 ms | 20 ms: 4–5× Flackern in 20 s; 4 ms: ✅ 👤 kein Flackern, ≈8 % CPU |
+| Web-Login mit Sitzungspasswort (Ziffernfelder bzw. Feld `password`) | ✅ 🤖 (`303`), Unit-Tests für das Zusammensetzen der Felder |
+| SSH ohne Passwort nur mit Stick | ✅ 🤖 nach Neuinstallation |
+| Notschalter-Stick (`--notschalter`) als Rettungsweg | ✅ 👤 + 🤖 (Gerät im Originalzustand, SSH ohne Passwort, Datei per SSH entfernt) |

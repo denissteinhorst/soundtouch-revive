@@ -8,7 +8,7 @@ echo "== Version: $(/mnt/nv/strev/bin/strev version 2>/dev/null)   Uptime: $(cut
 echo "== Prozesse"
 for p in $(pidof strev); do echo "  $(tr "\0" " " < /proc/$p/cmdline)  uid=$(awk "/^Uid/{print \$2}" /proc/$p/status)  RSS=$(awk "/VmRSS/{print \$2 \$3}" /proc/$p/status)"; done
 echo "  sshd: $(pidof sshd >/dev/null && echo läuft || echo aus)   telnetd: $(pidof telnetd >/dev/null && echo läuft || echo aus)"
-echo "== Bind-Mounts"; grep -E " /etc/(hosts|shadow|ntpservers.txt|init.d/Firewalls/update_iptables) " /proc/mounts | awk "{print \"  \" \$2}"
+echo "== Bind-Mounts"; grep -E " /etc/(hosts|ntpservers.txt|init.d/Firewalls/update_iptables) " /proc/mounts | awk "{print \"  \" \$2}"
 echo "== Override"; cmp -s /mnt/nv/strev/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml && echo "  aktuell" || echo "  FEHLT/ABWEICHEND"
 echo "== Firewall OUTPUT"; iptables -S OUTPUT | sed "s/^/  /"; echo "  STREV_OUT:"; iptables -S STREV_OUT | sed "s/^/    /"
 echo "== Lauschende Ports"; netstat -tln | awk "NR>2{print \"  \" \$4}" | sort -u | tr "\n" " "; echo

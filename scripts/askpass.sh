@@ -4,4 +4,5 @@
 #   printf '%s' 'XXXXX-XXXX-XXXXX' > ~/.soundtouch-pw && chmod 600 ~/.soundtouch-pw
 #   export SSH_ASKPASS="$PWD/scripts/askpass.sh" SSH_ASKPASS_REQUIRE=force
 # Optional anderer Pfad: STREV_PW_FILE=/pfad/zur/datei
-exec cat "${STREV_PW_FILE:-$HOME/.soundtouch-pw}"
+# Immer mit Zeilenumbruch ausgeben: Eine leere Ausgabe wertet ssh als Abbruch (leeres Passwort braucht "\n").
+printf '%s\n' "$(cat "${STREV_PW_FILE:-$HOME/.soundtouch-pw}" 2>/dev/null)"

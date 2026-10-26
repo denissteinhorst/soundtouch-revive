@@ -623,3 +623,21 @@ Dokumentation: README, `docs/ARCHITEKTUR.md`, `docs/STREAMS.md`, `docs/TESTPROTO
 2. Hörprobe der neuen Standardbelegung, BT/AUX nach der Vollinstallation, Stromtrennung.
 3. Optional Mac-Mitschnitt.
 4. Endzustand (WLAN/Router, Stick abziehen, Internetfreigabe aus).
+
+## Nachtrag 26.10.2026 abends – Display und Sitzungspasswort
+- **Display-Werkzeug** (`strev display`, `scripts/display.sh`): Text, Layouts, PNG, Snapshot, Countdown.
+  - Framebuffer per mmap wie DirectFB.
+  - 4-ms-Speicher-Wächter, flackerfrei.
+- **Befund:** `write()`-basiertes Gegen-Schreiben (10–50 ms) bringt den OLED-Controller zum Hängen. Nur Stromlos-Schalten hilft.
+- **Boot-Bildschirm final** (vom Nutzer abgenommen):
+  - „SoundTouch-Revive“ (gedimmt), „Konfiguration“, Linie, `https://<IP>`
+  - Sitzungspasswort mit Null-Schrägstrich
+  - Countdown-Balken 60 s
+- **Nutzerentscheidungen:**
+  - Kein dauerhaftes Passwort mehr. Sitzungspasswort `NNNN-NNNN` pro Start, nur für die Weboberfläche. Login mit 8 Ziffernfeldern (`login.js`, CSP `script-src 'self'`).
+  - SSH ohne Passwort, nur mit Wartungs-Stick.
+- **Vorfall:** Die erste Version des Sitzungspassworts hat `/etc/shadow` umgehängt, das Neueinhängen schlug fehl, und SSH war gesperrt. Behoben über den Notschalter-Stick. Inzwischen wird shadow nicht mehr überlagert.
+- **Nächste Schritte (Reihenfolge des Nutzers):**
+  1. Idle-Bildschirm (eigene Uhr)
+  2. Anzeige der Sender beim Abspielen
+  3. Bose-Meldung „Wählen Sie ein Preset oder erkunden Sie Musik in der SoundTouch® App“ ersetzen

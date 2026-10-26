@@ -16,7 +16,7 @@ cmp -s $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml || {
 
 # 2. Systemdateien überlagern (Root-FS bleibt unverändert)
 bind_all() {
-  for pair in hosts:/etc/hosts shadow:/etc/shadow ntpservers.txt:/etc/ntpservers.txt update_iptables:/etc/init.d/Firewalls/update_iptables; do
+  for pair in hosts:/etc/hosts ntpservers.txt:/etc/ntpservers.txt update_iptables:/etc/init.d/Firewalls/update_iptables; do
     src=$S/etc/${pair%%:*}
     dst=${pair#*:}
     if [ -f "$src" ] && ! grep -q " $dst " /proc/mounts; then

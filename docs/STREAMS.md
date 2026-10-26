@@ -35,5 +35,5 @@ Alle Sender erreichen den Lautsprecher (über den Proxy) als MP3.
 ```
 curl -o src/internal/cacerts/cacert.pem https://curl.se/ca/cacert.pem
 curl -s https://curl.se/ca/cacert.pem.sha256          # muss zu shasum -a 256 src/internal/cacerts/cacert.pem passen
-scripts/build.sh && scripts/install.sh --keep-password
+scripts/build.sh && scripts/install.sh
 ```

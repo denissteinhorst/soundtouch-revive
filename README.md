@@ -16,7 +16,7 @@ Bringt die **6 Preset-Tasten** eines Bose SoundTouch (getestet: SoundTouch 20, F
 | `/mnt/nv/rc.local` | Offizieller Autostart-Haken der Firmware (wird von `/etc/init.d/shelby_local` aufgerufen) |
 | `/mnt/nv/OverrideSdkPrivateCfg.xml` | Leitet die Cloud-Adressen (BMX, marge, stats, updates) auf den lokalen Dienst um |
 | `/mnt/nv/strev/` | Programm `strev`, Skripte, Konfiguration, Zertifikat, Passwort-Hash |
-| Bind-Mounts über `/etc/hosts`, `/etc/shadow`, `/etc/ntpservers.txt`, `/etc/init.d/Firewalls/update_iptables` | Cloud-Hostnamen sperren, root-Passwort setzen, PTB-Zeitserver, eigene Firewall-Regeln dauerhaft halten (nur zur Laufzeit, Root-FS unverändert) |
+| Bind-Mounts über `/etc/hosts`, `/etc/ntpservers.txt`, `/etc/init.d/Firewalls/update_iptables` | Cloud-Hostnamen sperren, PTB-Zeitserver, eigene Firewall-Regeln dauerhaft halten (nur zur Laufzeit, Root-FS unverändert) |
 | iptables-Kette OUTPUT/STREV_OUT | Ausgehend ist nur das erlaubt, was die Radiowiedergabe braucht |
 
 Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Sender und Tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Testprotokoll: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md)
@@ -27,8 +27,8 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 2. Stick in die USB-A-Buchse des SoundTouch, LAN-Kabel an den Mac, macOS-Internetfreigabe einschalten, Gerät stromlos neu starten.
 3. IP finden und in `scripts/ssh_config` eintragen (`HostName`). Prüfen mit `ssh -F scripts/ssh_config soundtouch id`.
 4. Backup: `scripts/backup.sh` (vor jeder Änderung, mit Prüfsummen).
-5. Installieren: `scripts/install.sh`. Das Passwort wird **einmal** angezeigt, sofort notieren.
-6. Im Browser `https://<Geräte-IP>/` öffnen, die Zertifikatswarnung bestätigen (Fingerabdruck vergleichen: `ssh … /mnt/nv/strev/bin/strev fingerprint`) und anmelden.
+5. Installieren: `scripts/install.sh`. Nach dem Neustart steht 60 s lang der **Boot-Bildschirm** im Display: Adresse `https://<IP>` und das **Sitzungspasswort** `NNNN-NNNN`.
+6. Im Browser die angezeigte Adresse öffnen, die Zertifikatswarnung bestätigen (Fingerabdruck vergleichen: `ssh … /mnt/nv/strev/bin/strev fingerprint`) und das Sitzungspasswort in die 8 Ziffernfelder eingeben.
 
 **Neuinstallation nach einem Factory Reset:** Wartungs-Stick stecken, dann Schritte 3 und 5.
 
@@ -37,12 +37,17 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 - **WLAN:** **WLANs suchen** listet die Netze in Reichweite (2,4 GHz). Netz wählen, Passwort eingeben, **Verbinden & testen** klicken. Der Test dauert etwa 1 Minute. Weil die Firmware bei gestecktem LAN keine Profile speichert, wird LAN dabei kurz abgeschaltet. Die Seite lädt sich danach selbst neu. Nur bei Erfolg wird das WLAN gespeichert. **LAN hat immer Vorrang**: Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN.
 - **Abmelden** beendet die Sitzung. Nach 15 Minuten ohne Aktivität ist man automatisch abgemeldet.
 
-## Passwort neu setzen
-Wartungs-Stick stecken, dann `scripts/passwort-neu.sh`. Das neue Passwort gilt für Weboberfläche und SSH und wird einmal angezeigt.
-**Passwort vergessen:** Notschalter (siehe unten) → das Gerät läuft im Originalzustand mit leerem root-Passwort → `ssh … /mnt/nv/strev/bin/strev passwd` → Notschalter zurücknehmen.
+## Anmeldung: Sitzungspasswort
+- Bei **jedem Start** erzeugt das Gerät ein neues Zufallspasswort aus 8 Ziffern (`NNNN-NNNN`, Nullen mit Schrägstrich) und zeigt es 60 s lang im Display an, zusammen mit der Adresse der Weboberfläche. Es gilt bis zum nächsten Neustart. Es gibt keine dauerhaften Passwörter.
+- Login-Seite: 8 Ziffernfelder. Der Cursor steht im ersten Feld, jede Ziffer springt ins nächste, Backspace löscht rückwärts, Einfügen von 8 Ziffern verteilt sie auf die Felder.
+- **Passwort verpasst?** Gerät neu starten (Netzstecker), oder mit Wartungs-Stick `scripts/passwort-neu.sh` ausführen (zeigt ein neues Passwort im Display).
+- Gespeichert wird nur ein PBKDF2-Hash, der Klartext existiert nur im Speicher. Schutz gegen Durchprobieren: 5 Fehlversuche pro IP → 5 min Sperre (verdoppelt bis 1 h), global 20 in 15 min → 5 min.
+
+## Display
+Das Display (128 × 100 OLED) lässt sich mit eigenen Inhalten belegen (`scripts/display.sh text|layout|png|snapshot|clear`). Der Boot-Bildschirm ist der erste Anwendungsfall, Idle-Bildschirm und Senderanzeige folgen. Technik: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md#display).
 
 ## Wartung über SSH
-SSH ist **nur bei gestecktem Wartungs-Stick** erreichbar (Passwort = Web-Passwort). Ohne Stick ist im Heimnetz ausschließlich HTTPS offen. Telnet wird immer sofort beendet.
+SSH ist **nur bei gestecktem Wartungs-Stick** erreichbar und **ohne Passwort** (Entscheidung des Nutzers: physischer Zugang mit Stick ist ohnehin Vollzugriff). Nur aus dem lokalen Netz, nie aus dem Internet. Ohne Stick ist im Heimnetz ausschließlich HTTPS offen. Telnet wird immer sofort beendet. Stick erstellen: [`docs/USB-STICK.md`](docs/USB-STICK.md).
 `scripts/status.sh` zeigt den Zustand (Prozesse, Speicher, Firewall, Mounts, Presets, Logs).
 
 ## Rollback / Restore
@@ -58,6 +63,8 @@ Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](d
 ## Bekannte Einschränkungen und Risiken
 - **Browserwarnung:** Das Zertifikat ist selbstsigniert, beim ersten Aufruf einmal bestätigen. Es läuft nie ab.
 - **Login dauert 1–5 s** (PBKDF2 auf einem 600-MHz-ARM, gewollt).
+- **Sitzungspasswort nur 60 s sichtbar:** verpasst → Neustart.
+- **Display:** Eigene Bildschirme sind nur sichtbar, solange Bose das Panel nicht im Standby abschaltet. Während einer eigenen Anzeige braucht `core` etwa 8 % CPU.
 - **WLAN:** nur 2,4 GHz und WPA/WPA2. Beim Test ist das Gerät etwa 1 Minute nicht über LAN erreichbar, eine laufende Wiedergabe bricht ab. Gespeicherte WLAN-Profile lassen sich nicht einzeln löschen (Firmware), nur per Factory Reset.
 - **Streams:** kein HLS, keine reinen SHOUTcast-v1-Server.
 - **Langes Drücken** einer Preset-Taste speichert den laufenden Sender auf dieser Taste. Beim nächsten Neustart oder Speichern gilt wieder die Belegung aus der Weboberfläche.
@@ -70,7 +77,7 @@ Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](d
 ## Projektstruktur
 ```
 src/        Go-Quellcode (strev) und Gerätedateien (src/device)
-scripts/    prepare-usb-stick, backup, build, install, uninstall, restore-nv, passwort-neu, status, test-web, capture
+scripts/    prepare-usb-stick, backup, build, install, uninstall, restore-nv, passwort-neu, status, display, test-web, capture, askpass
 docs/       Drehbuch, Architektur, Backup, Restore, Streams, Testprotokoll, Plan
 research/   Recherche, Geräteanalyse, Machbarkeitstest
 backup/     Geräte-Backups (nicht im Git)

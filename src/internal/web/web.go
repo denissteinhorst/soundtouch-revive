@@ -103,6 +103,7 @@ func headers(h http.Handler) http.Handler {
 		// Cross-Origin-Anfragen ablehnen
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if o := r.Header.Get("Origin"); o != "" && o != "https://"+r.Host {
+				log.Printf("abgelehnt (Origin %q, Host %q): %s %s", o, r.Host, r.Method, r.URL.Path)
 				http.Error(w, "Anfrage abgelehnt (fremder Ursprung).", http.StatusForbidden)
 				return
 			}
@@ -175,12 +176,19 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/presets", http.StatusSeeOther)
 		return
 	}
-	s.renderLogin(w, "")
+	s.renderLogin(w, r, "")
 }
 
-func (s *Server) renderLogin(w http.ResponseWriter, msg string) {
-	pre := auth.RandomToken()
-	setCookie(w, cookiePre, pre, 600)
+// renderLogin verwendet ein vorhandenes Pre-Session-Cookie weiter (mehrere Tabs, Zurück-Taste,
+// Seiten aus dem Cache bleiben gültig) und setzt sonst ein neues.
+func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, msg string) {
+	pre := ""
+	if c, err := r.Cookie(cookiePre); err == nil && len(c.Value) == 43 {
+		pre = c.Value
+	} else {
+		pre = auth.RandomToken()
+	}
+	setCookie(w, cookiePre, pre, 1800)
 	_, err := os.Stat(s.AuthPath)
 	s.render(w, "login.html", map[string]any{"CSRF": pre, "Error": msg, "NoPassword": err != nil})
 }
@@ -188,22 +196,26 @@ func (s *Server) renderLogin(w http.ResponseWriter, msg string) {
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if err := r.ParseForm(); err != nil {
-		s.renderLogin(w, "Ungültige Anfrage.")
+		s.renderLogin(w, r, "Ungültige Anfrage.")
 		return
 	}
 	pre, err := r.Cookie(cookiePre)
 	if err != nil || !auth.TokenEqual(pre.Value, r.PostForm.Get("csrf")) {
+		log.Printf("login abgelehnt (Formular-Token): %s, Cookie vorhanden: %v", ip, err == nil)
 		w.WriteHeader(http.StatusForbidden)
-		s.renderLogin(w, "Formular abgelaufen. Bitte erneut versuchen.")
+		s.renderLogin(w, r, "Formular abgelaufen. Bitte erneut versuchen.")
 		return
 	}
 	if blocked, d := s.Limiter.Blocked(ip); blocked {
 		log.Printf("login gesperrt: %s", ip)
 		w.WriteHeader(http.StatusTooManyRequests)
-		s.renderLogin(w, fmt.Sprintf("Zu viele Fehlversuche. Bitte in %d Minuten erneut versuchen.", int(d.Minutes())+1))
+		s.renderLogin(w, r, fmt.Sprintf("Zu viele Fehlversuche. Bitte in %d Minuten erneut versuchen.", int(d.Minutes())+1))
 		return
 	}
 	pw := loginPassword(r)
+	if pw == "" {
+		log.Printf("login: Eingabe unvollständig/ungültig: %s", ip)
+	}
 	start := time.Now()
 	s.loginMu.Lock() // PBKDF2 nacheinander, damit die CPU für die Wiedergabe frei bleibt
 	ok := false
@@ -218,7 +230,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("login fehlgeschlagen: %s", ip)
 		w.WriteHeader(http.StatusUnauthorized)
-		s.renderLogin(w, "Passwort falsch.")
+		s.renderLogin(w, r, "Passwort falsch.")
 		return
 	}
 	s.Limiter.Success(ip)
@@ -524,7 +536,7 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		}
 		s.scanMu.Unlock()
 	}
-	pw := loginPassword(r)
+	pw := r.PostForm.Get("password") // WLAN-Passwort (nicht das Login-Passwort)
 	data := map[string]any{}
 	var verr error
 	for _, e := range []error{validate.SSID(ssid), validate.Security(sec), validate.WifiPassword(pw, sec)} {

@@ -54,9 +54,9 @@ C src/device/hosts src/device/ntpservers.txt src/device/OverrideSdkPrivateCfg.xm
 C src/device/rc.local soundtouch:/mnt/nv/rc.local.new
 S 'set -e; cd /mnt/nv/strev
 mv bin/strev.new bin/strev; mv /mnt/nv/rc.local.new /mnt/nv/rc.local
-[ -f etc/shadow ] || cp -p etc/orig/shadow etc/shadow
+rm -f etc/shadow   # SSH ohne Passwort (nur mit Wartungs-Stick), /etc/shadow wird nicht mehr überlagert
 chmod 755 bin/strev bin/strev-boot.sh bin/strev-fw.sh etc/update_iptables /mnt/nv/rc.local
-chmod 644 etc/hosts etc/ntpservers.txt etc/OverrideSdkPrivateCfg.xml; chmod 600 etc/shadow
+chmod 644 etc/hosts etc/ntpservers.txt etc/OverrideSdkPrivateCfg.xml
 chown 0:65534 /mnt/nv/strev/data; chmod 750 /mnt/nv/strev/data; [ -f /mnt/nv/strev/data/config.json ] && chmod 600 /mnt/nv/strev/data/config.json; true'
 
 echo "--- Prüfsummen vergleichen"
