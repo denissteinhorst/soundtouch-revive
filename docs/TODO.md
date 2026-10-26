@@ -34,5 +34,5 @@ Reihenfolge der Display-Arbeiten nach Vorgabe des Nutzers: **1. Boot-Bildschirm 
 | # | Aufgabe |
 |---|---|
 | R1 | Git-Historie ist bereinigt (Force-Push). GitHub kann alte Commit-IDs noch eine Weile ausliefern → bei Bedarf den GitHub-Support kontaktieren oder das Repo neu anlegen, bevor es öffentlich wird |
-| R2 | Drehbuch um einen Abschnitt „Display“ ergänzen (Boot-Bildschirm prüfen, `scripts/display.sh`, Regel max. 15–20 Bilder/s, nie per `write()` gegen Bose anschreiben) |
+| R2 | Drehbuch um einen Abschnitt „Display“ ergänzen (Boot-Bildschirm prüfen, `scripts/display.sh`), Verweis auf [`DISPLAY.md`](DISPLAY.md) |
 | R3 | Testprotokoll nach T1–T5 aktualisieren |

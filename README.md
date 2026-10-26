@@ -44,7 +44,7 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 - Gespeichert wird nur ein PBKDF2-Hash, der Klartext existiert nur im Speicher. Schutz gegen Durchprobieren: 5 Fehlversuche pro IP → 5 min Sperre (verdoppelt bis 1 h), global 20 in 15 min → 5 min.
 
 ## Display
-Das Display (128 × 100 OLED) lässt sich mit eigenen Inhalten belegen (`scripts/display.sh text|layout|png|snapshot|clear`). Der Boot-Bildschirm ist der erste Anwendungsfall, Idle-Bildschirm und Senderanzeige folgen. Technik: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md#display).
+Das Display (128 × 100 OLED) lässt sich mit eigenen Inhalten belegen (`scripts/display.sh text|layout|png|snapshot|clear`). Der Boot-Bildschirm ist der erste Anwendungsfall, Idle-Bildschirm und Senderanzeige folgen. Wie die Display-Overwrites funktionieren: [`docs/DISPLAY.md`](docs/DISPLAY.md).
 
 ## Wartung über SSH
 SSH ist **nur bei gestecktem Wartungs-Stick** erreichbar und **ohne Passwort** (Entscheidung des Nutzers: physischer Zugang mit Stick ist ohnehin Vollzugriff). Nur aus dem lokalen Netz, nie aus dem Internet. Ohne Stick ist im Heimnetz ausschließlich HTTPS offen. Telnet wird immer sofort beendet. Stick erstellen: [`docs/USB-STICK.md`](docs/USB-STICK.md).

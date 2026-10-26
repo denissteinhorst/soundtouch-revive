@@ -74,6 +74,8 @@ Eingehend lässt die Bose-eigene Firewall nur das **eigene Subnetz** zu. IPv6 gi
 - **Header:** CSP `default-src 'none'; style-src 'self'; …; frame-ancestors 'none'` (kein JavaScript), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, `no-store`.
 
 ## Display
+Ausführlich (Funktionsweise, Layout-Format, API, Sicherheitsregeln): [`DISPLAY.md`](DISPLAY.md).
+
 - Hardware: OLED 128 × 100, 8 bit Graustufen, Treiber `ssdspi` (SPI, deferred I/O), Framebuffer `/dev/fb0`. BoseApp zeichnet über DirectFB 1.6 per **mmap** in denselben Speicher.
 - **Lektion:** Schreibt man per `write()` in `/dev/fb0` und korrigiert dabei Bose-Neuzeichnungen sehr schnell (10–50 ms), löst jedes `write()` eine eigene SPI-Übertragung aus. Kollidiert sie mit denen von Bose, hängt der OLED-Controller. Er bleibt schwarz bis zum **Stromlos-Schalten**, ein Software-Neustart reicht nicht.
 - **Lösung:** `strev` bildet den Framebuffer ebenfalls per mmap ab und schreibt nur in den Speicher. Ein Wächter prüft alle 4 ms eine Stichprobe (jedes 16. Byte, alle 50 ms vollständig). Hat Bose gezeichnet, wird unser Bild sofort zurückkopiert, also vor der verzögerten SPI-Übertragung des Treibers. Ergebnis: flackerfrei, keine zusätzlichen Übertragungen, ≈8 % CPU während einer Anzeige.
