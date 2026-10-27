@@ -27,7 +27,7 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 2. Stick in die USB-A-Buchse des SoundTouch, LAN-Kabel an den Mac, macOS-Internetfreigabe einschalten, Gerät stromlos neu starten.
 3. IP finden und in `scripts/ssh_config` eintragen (`HostName`). Prüfen mit `ssh -F scripts/ssh_config soundtouch id`.
 4. Backup: `scripts/backup.sh` (vor jeder Änderung, mit Prüfsummen).
-5. Installieren: `scripts/install.sh`. Nach dem Neustart steht 60 s lang der **Boot-Bildschirm** im Display: Adresse `https://<IP>` und das **Sitzungspasswort** `NNNN-NNNN`.
+5. Installieren: `scripts/install.sh`. Nach dem Neustart steht 30 s lang der **Boot-Bildschirm** im Display: Adresse `https://<IP>` und das **Sitzungspasswort** `NNNN-NNNN`. Verpasst? Im Standby **Lauter + Leiser gleichzeitig** drücken, dann erscheint er erneut (gleiches Passwort).
 6. Im Browser die angezeigte Adresse öffnen, die Zertifikatswarnung bestätigen (Fingerabdruck vergleichen: `ssh … /mnt/nv/strev/bin/strev fingerprint`) und das Sitzungspasswort in die 8 Ziffernfelder eingeben.
 
 **Neuinstallation nach einem Factory Reset:** Wartungs-Stick stecken, dann Schritte 3 und 5.
@@ -38,9 +38,9 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 - **Abmelden** beendet die Sitzung. Nach 15 Minuten ohne Aktivität ist man automatisch abgemeldet.
 
 ## Anmeldung: Sitzungspasswort
-- Bei **jedem Start** erzeugt das Gerät ein neues Zufallspasswort aus 8 Ziffern (`NNNN-NNNN`, Nullen mit Schrägstrich) und zeigt es 60 s lang im Display an, zusammen mit der Adresse der Weboberfläche. Es gilt bis zum nächsten Neustart. Es gibt keine dauerhaften Passwörter.
+- Bei **jedem Start** erzeugt das Gerät ein neues Zufallspasswort aus 8 Ziffern (`NNNN-NNNN`, Nullen mit Schrägstrich) und zeigt es 30 s lang im Display an, zusammen mit der Adresse der Weboberfläche. Es gilt bis zum nächsten Neustart. Es gibt keine dauerhaften Passwörter.
 - Login-Seite: 8 Ziffernfelder. Der Cursor steht im ersten Feld, jede Ziffer springt ins nächste, Backspace löscht rückwärts, Einfügen von 8 Ziffern verteilt sie auf die Felder.
-- **Passwort verpasst?** Gerät neu starten (Netzstecker), oder mit Wartungs-Stick `scripts/passwort-neu.sh` ausführen (zeigt ein neues Passwort im Display).
+- **Passwort verpasst?** Im Standby **Lauter + Leiser gleichzeitig** kurz drücken: Der Boot-Bildschirm erscheint erneut mit dem gleichen Passwort. Alternativ Gerät neu starten (Netzstecker) oder mit Wartungs-Stick `scripts/passwort-neu.sh` ausführen (zeigt ein neues Passwort im Display).
 - Gespeichert wird nur ein PBKDF2-Hash, der Klartext existiert nur im Speicher. Schutz gegen Durchprobieren: 5 Fehlversuche pro IP → 5 min Sperre (verdoppelt bis 1 h), global 20 in 15 min → 5 min.
 
 ## Display
@@ -63,7 +63,7 @@ Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](d
 ## Bekannte Einschränkungen und Risiken
 - **Browserwarnung:** Das Zertifikat ist selbstsigniert, beim ersten Aufruf einmal bestätigen. Es läuft nie ab.
 - **Login dauert 1–5 s** (PBKDF2 auf einem 600-MHz-ARM, gewollt).
-- **Sitzungspasswort nur 60 s sichtbar:** verpasst → Neustart.
+- **Sitzungspasswort nur 30 s sichtbar:** verpasst → im Standby Lauter + Leiser gleichzeitig drücken.
 - **Display:** Eigene Bildschirme sind nur sichtbar, solange Bose das Panel nicht im Standby abschaltet. Während einer eigenen Anzeige braucht `core` etwa 8 % CPU.
 - **WLAN:** nur 2,4 GHz und WPA/WPA2. Beim Test ist das Gerät etwa 1 Minute nicht über LAN erreichbar, eine laufende Wiedergabe bricht ab. Gespeicherte WLAN-Profile lassen sich nicht einzeln löschen (Firmware), nur per Factory Reset.
 - **Streams:** kein HLS, keine reinen SHOUTcast-v1-Server.

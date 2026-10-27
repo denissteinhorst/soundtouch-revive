@@ -269,7 +269,8 @@ func (s *Server) BootScreen(ctx context.Context, seconds int) {
 						log.Printf("display: %v", err)
 						return
 					}
-					s.ShowScene(display.Scene{Name: "boot", Frames: l.Countdown.Frames(img, false), Total: time.Duration(seconds) * time.Second})
+					// Bose anhalten (sonst flackert die Uhr durch); kurz und nur im Standby, das ist erprobt
+					s.ShowScene(display.Scene{Name: "boot", Frames: l.Countdown.Frames(img, false), Total: time.Duration(seconds) * time.Second, Hold: true})
 					return
 				}
 			}

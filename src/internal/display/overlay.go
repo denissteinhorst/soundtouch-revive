@@ -22,6 +22,9 @@ type Scene struct {
 	Total   time.Duration // Gesamtdauer; 0 = einmal alle Frames
 	Restore bool          // am Ende den Displayinhalt von vorher zurückschreiben
 	OnDone  func()        // wird nach dem Ende (auch bei Abbruch) aufgerufen
+	// Hold: Bose-Zeichen-Thread während der Szene anhalten (kein Flackern). Nur für kurze Szenen im
+	// Standby (z. B. Einrichtungs-Bildschirm, 30 s): nach ~30 min Anhalten hing BoseApp.
+	Hold bool
 	// More liefert nach dem letzten Bild die nächsten Bilder (nahtlos, ohne Pause); nil oder leer = Ende.
 	More func() []Frame
 }
@@ -29,13 +32,15 @@ type Scene struct {
 // Overlay zeigt Szenen an. Es schreibt NUR zu den Bildwechseln und liest/überschreibt nicht
 // fortlaufend: Schreiben direkt nach Bose-Neuzeichnungen (Polling 10–50 ms) fiel in laufende
 // SPI-Übertragungen des Treibers und hat den OLED-Controller abstürzen lassen (schwarz bis stromlos).
-// Damit Bose nicht dazwischen zeichnet, hält Hold dessen Zeichen-Thread an, solange eine Szene läuft.
+// Damit Bose nicht dazwischen zeichnet, hält Hold dessen Zeichen-Thread an, solange eine Szene mit
+// Scene.Hold läuft (oder jede Szene, wenn HoldAll gesetzt ist).
 type Overlay struct {
-	FB     *FB
-	Hold   *BoseHold // nil = Bose zeichnet weiter, nur der Wächter überdeckt
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	done   chan struct{}
+	FB      *FB
+	Hold    *BoseHold // nil = Bose zeichnet weiter, nur der Wächter überdeckt
+	HoldAll bool      // alle Szenen anhalten (nur zum Testen: strev core -bose-hold)
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 // NewOverlay erzeugt ein Overlay.
@@ -193,10 +198,15 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 	if s.OnDone != nil {
 		defer s.OnDone()
 	}
-	o.Hold.Acquire()
+	hold := s.Hold || o.HoldAll
+	if hold {
+		o.Hold.Acquire()
+	}
 	var last *image.Gray
 	defer func() {
-		o.Hold.Release()
+		if hold {
+			o.Hold.Release()
+		}
 		if last != nil {
 			go o.blankIfStale(last)
 		}

@@ -39,7 +39,7 @@ Das allein reicht aber **nicht**: Der Kernel (3.14, `PREEMPT_NONE`, HZ 100) weck
 
 ### Bose anhalten statt überdecken (`display.BoseHold`)
 
-> **⚠ Standardmäßig AUS (27.10.2026):** Nach rund 30 min mit angehaltenem Thread während der Wiedergabe hing BoseApp: Die API (`/volume`, `/now_playing`) antwortete nicht mehr, Tasten und Fernbedienung reagierten nicht. Vermutlich wartet ein anderer Thread irgendwann synchron auf `ViewManagerTask`. Nach dem Freigeben lief BoseApp sofort wieder (ohne Neustart). Kurze Tests (5 min Standby, 40 s Wiedergabe) waren unauffällig. Einschalten nur zum Testen: `strev core -bose-hold`. Ohne Anhalten gilt wieder der Wächter und damit gelegentliches Flackern.
+> **⚠ Standardmäßig AUS (27.10.2026):** Nach rund 30 min mit angehaltenem Thread während der Wiedergabe hing BoseApp: Die API (`/volume`, `/now_playing`) antwortete nicht mehr, Tasten und Fernbedienung reagierten nicht. Vermutlich wartet ein anderer Thread irgendwann synchron auf `ViewManagerTask`. Nach dem Freigeben lief BoseApp sofort wieder (ohne Neustart). Kurze Tests (5 min Standby, 40 s Wiedergabe) waren unauffällig. Einschalten für alle Szenen nur zum Testen: `strev core -bose-hold`. Ausnahme: Der Boot-/Einrichtungs-Bildschirm (30 s, nur im Standby) hält Bose immer an. Ohne Anhalten gilt wieder der Wächter und damit gelegentliches Flackern.
 Gezeichnet wird in BoseApp ausschließlich vom Thread **`ViewManagerTask`** (gemessen: hält man ihn an, ändert sich der Framebuffer nicht mehr; vorher 257 Neuzeichnungen in 31 s, angehalten 0). Solange eine Szene läuft, hält strev **nur diesen einen Thread** per `ptrace` an (`PTRACE_SEIZE` + `PTRACE_INTERRUPT`, kein Signal an den Prozess):
 - Bose zeichnet dann gar nicht mehr → kein Rennen, **kein Flackern**.
 - BoseApp läuft sonst normal weiter: Audio, API, Tasten, Lautstärke, Senderwechsel (geprüft: 300 s im Standby, 40 s während der Wiedergabe; PID, Speicher unverändert).
@@ -173,6 +173,9 @@ Ablauf beim Start (`core.BootScreen`):
 2. Das Sitzungspasswort existiert bereits: Beim Start von `core` wird es neu erzeugt bzw. nach einem reinen `core`-Neustart aus `/var/volatile/strev/session` übernommen.
 3. Layout rendern und als Szene zeigen (ein Bild pro Sekunde, schrumpfender Balken), Dauer **30 s** (`core.BootSeconds`, auch bei `strev passwd`).
 4. Nach einem reinen `core`-Neustart (gleicher Gerätestart) gibt es **keinen** erneuten Boot-Bildschirm, das Passwort bleibt gleich.
+5. Während des Boot-Bildschirms hält strev Bose an (`Scene.Hold`, siehe BoseHold oben): kurz, nur im Standby, deshalb unbedenklich und flackerfrei.
+
+**Erneut anzeigen ohne Neustart:** Im Standby **Lauter + Leiser gleichzeitig** kurz drücken (`core/keys.go`). Die Tasten erreichen Linux nicht als Eingabegerät (`/dev/input` hat nur `mice`), nur BoseApp. `core` liest deshalb das Syslog mit (`logread -f`): BoseApp meldet zwei gleichzeitig gedrückte Tasten nacheinander (`HandleMessage(EVT_VOLUME_UP) >> Standby`, dann `…EVT_VOLUME_DOWN…`). Folgen beide binnen 600 ms aufeinander, erscheint der Boot-Bildschirm mit dem aktuellen Passwort für 30 s. Im Standby verwirft BoseApp beide Tasten („UnHandled Msg“), die Lautstärke ändert sich nicht. Bei eingeschaltetem Gerät wirkt die Kombination bewusst nicht: Dort verstellt sie die Lautstärke, gehalten sogar um viele Stufen nach unten.
 
 Option: `strev core -boot-screen 0` schaltet den Boot-Bildschirm ab.
 
