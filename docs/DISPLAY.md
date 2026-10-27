@@ -178,14 +178,17 @@ Option: `strev core -boot-screen 0` schaltet den Boot-Bildschirm ab.
 
 `core.RadioLoop` fragt jede Sekunde `now_playing` ab. Läuft ein eigener Sender (`LOCAL_INTERNET_RADIO`, `PLAY_STATE`/`BUFFERING_STATE`), ersetzt die Szene `radio` die Bose-Anzeige:
 
+Alles ist **am unteren Rand** ausgerichtet (feste Positionen, von unten gerechnet):
+
 | Zeile | Inhalt | Größe / Helligkeit |
 |---|---|---|
-| oben | Sendername (`stationName` von Bose) | 11 px, Grau 150 |
-| Linie | 1 px, 24 px Rand | Grau 90 |
-| Mitte | Interpret | 11 px, Grau 200 |
-| darunter | Titel | 17 px, weiß |
+| oben | im Wechsel alle 15 s: Uhrzeit `HH:MM` bzw. Wochentag + Datum („Dienstag“ / „27. Oktober 2026“). Vor der Zeitsynchronisation leer | Uhr 30 px weiß, Datum 13 px Grau 200 |
+| | Sendername (`stationName` von Bose) | 11 px, Grau 150 |
+| Linie | 1 px, 24 px Rand, 4 px unter dem Sendernamen | Grau 90 |
+| | Interpret, 8 px unter der Linie | 11 px, Grau 200 |
+| unten | Titel, Grundlinie 5 px über dem Rand | 17 px, weiß |
 
-Interpret und Titel stehen zusammen mittig unter der Linie, alles zentriert. Sie stammen aus den **ICY-Metadaten** des Streams: Der Proxy fordert sie beim Sender immer an (`Icy-MetaData: 1`), liest `StreamTitle='Interpret - Titel'` und entfernt die Metadaten, bevor der Stream an Bose geht (Bose selbst meldet bei unseren Sendern als `track` nur den Sendernamen). Ohne „ - “ gilt alles als Titel; nicht-UTF-8 wird als Latin-1 gelesen.
+Alles zentriert. Fehlt Interpret oder Titel, bleibt dessen Platz frei. Sie stammen aus den **ICY-Metadaten** des Streams: Der Proxy fordert sie beim Sender immer an (`Icy-MetaData: 1`), liest `StreamTitle='Interpret - Titel'` und entfernt die Metadaten, bevor der Stream an Bose geht (Bose selbst meldet bei unseren Sendern als `track` nur den Sendernamen). Ohne „ - “ gilt alles als Titel; nicht-UTF-8 wird als Latin-1 gelesen.
 
 **Ladekreisel:** Solange noch kein Interpret/Titel da ist (Start, Senderwechsel), dreht sich an ihrer Stelle ein Kreis aus 8 Punkten (10 Bilder/s). Metadaten gelten nur, wenn ihr Stream nach dem Senderwechsel begonnen hat, alte Titel bleiben also nicht stehen. Sendet ein Sender keine Metadaten, steht nach 20 s nur der Sendername.
 

@@ -1,11 +1,13 @@
 package display
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/image/font"
@@ -25,8 +27,9 @@ type NowPlaying struct {
 const (
 	npStationSize = 11
 	npStationGray = 150
-	npStationTop  = 5 // Oberkante der Großbuchstaben
 	npRuleGap     = 4 // Grundlinie Sender → Linie
+	npRuleBelow   = 8 // Linie → Oberkante Interpret
+	npBottom      = 5 // Grundlinie Titel → unterer Rand (Platz für Unterlängen)
 	npRuleInset   = 24
 	npRuleGray    = 90
 	npArtistSize  = 11
@@ -46,11 +49,24 @@ const (
 	npSpinRadius = 9                      // Radius des Kreises der Punkte
 	npSpinDot    = 1.7                    // Radius eines Punkts
 	npSpinStep   = 100 * time.Millisecond // 10 Bilder/s
+
+	npClockSize  = 30
+	npDateSize   = 13
+	npDateGray   = 200
+	npDateGap    = 6                // Grundlinie Wochentag → Oberkante Datum
+	npTopGap     = 4                // Uhrbereich endet so weit über dem Sendernamen
+	npClockCycle = 15 * time.Second // Uhrzeit und Datum wechseln sich ab
 )
 
-// NowPlayingView zeichnet die Senderanzeige: oben Sendername, Linie, darunter Interpret und
-// (größer) Titel, alles zentriert. Zu lange Zeilen stehen zuerst linksbündig, scrollen dann einmal
-// bis zum Ende, springen zurück und scrollen nach npRepeat erneut.
+var (
+	npWeekdays = [...]string{"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"}
+	npMonths   = [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}
+)
+
+// NowPlayingView zeichnet die Senderanzeige, am unteren Rand ausgerichtet: Titel (groß) unten,
+// darüber Interpret, Linie und Sendername, alles zentriert. Im Platz darüber wechseln sich alle 15 s
+// Uhrzeit (HH:MM) und Wochentag mit Datum ab. Zu lange Zeilen stehen zuerst linksbündig, scrollen
+// dann einmal bis zum Ende, springen zurück und scrollen nach npRepeat erneut.
 type NowPlayingView struct {
 	fs    *Fonts
 	w, h  int
@@ -63,6 +79,7 @@ type NowPlayingView struct {
 	end   *image.Gray
 	spin  [npSpinDots]*image.Gray // Bilder des Ladekreisels (je Drehstellung, zwischengespeichert)
 	spinY int                     // Mittelpunkt des Ladekreisels
+	top   string                  // was oben gerade steht (Uhrzeit bzw. Datum), "" = nichts
 }
 
 type npLine struct {
@@ -86,15 +103,71 @@ func (v *NowPlayingView) Set(np NowPlaying, now time.Time) error {
 	}
 	text := np.Station != v.np.Station || np.Artist != v.np.Artist || np.Title != v.np.Title || v.base == nil
 	v.np = np
-	base := image.NewGray(image.Rect(0, 0, v.w, v.h))
-	sf, err := v.fs.face(npStationSize)
-	if err != nil {
-		return err
+	if text {
+		v.start = now
 	}
-	defer sf.Close()
-	stationBase := npStationTop + capHeight(sf)
+	return v.render(now)
+}
+
+// topText liefert, was zur Zeit now oben steht: im Wechsel alle 15 s Uhrzeit bzw. Wochentag und
+// Datum (zwei Zeilen). Vor der Zeitsynchronisation (Geräteuhr auf 2015) nichts.
+func topText(now time.Time) string {
+	if now.Year() < 2020 {
+		return ""
+	}
+	if now.Unix()/int64(npClockCycle/time.Second)%2 == 0 {
+		return now.Format("15:04")
+	}
+	return npWeekdays[now.Weekday()] + "\n" + strconv.Itoa(now.Day()) + ". " + npMonths[now.Month()-1] + " " + strconv.Itoa(now.Year())
+}
+
+// render zeichnet das Grundbild (Uhr/Datum, Sender, Linie, ggf. Lautstärke) und legt die Zeilen an.
+// Alle Positionen sind fest vom unteren Rand aus berechnet, unabhängig davon, welche Zeilen es gibt.
+func (v *NowPlayingView) render(now time.Time) error {
+	np := v.np
+	faces := map[float64]font.Face{}
+	defer func() {
+		for _, f := range faces {
+			f.Close()
+		}
+	}()
+	face := func(size float64) font.Face {
+		if f, ok := faces[size]; ok {
+			return f
+		}
+		f, err := v.fs.face(size)
+		if err != nil {
+			return nil
+		}
+		faces[size] = f
+		return f
+	}
+	sf, af, tf := face(npStationSize), face(npArtistSize), face(npTitleSize)
+	if sf == nil || af == nil || tf == nil {
+		return errors.New("Schrift nicht verfügbar")
+	}
+	titleBase := v.h - npBottom
+	artistBase := titleBase - capHeight(tf) - npLineGap
+	ruleY := artistBase - capHeight(af) - npRuleBelow
+	stationBase := ruleY - npRuleGap
+	topEnd := stationBase - capHeight(sf) - npTopGap
+
+	base := image.NewGray(image.Rect(0, 0, v.w, v.h))
+	v.top = topText(now)
+	if clock, date, two := strings.Cut(v.top, "\n"); !two && clock != "" {
+		if cf := face(npClockSize); cf != nil {
+			ch := capHeight(cf)
+			drawCentered(base, cf, clock, (topEnd-ch)/2+ch, 255, v.w)
+		}
+	} else if two {
+		if df := face(npDateSize); df != nil {
+			ch := capHeight(df)
+			y := (topEnd - (2*ch + npDateGap)) / 2
+			drawCentered(base, df, clock, y+ch, npDateGray, v.w)
+			drawCentered(base, df, date, y+2*ch+npDateGap, npDateGray, v.w)
+		}
+	}
 	drawCentered(base, sf, np.Station, stationBase, npStationGray, v.w)
-	ruleY := stationBase + npRuleGap
 	for x := npRuleInset; x < v.w-npRuleInset; x++ {
 		base.Pix[ruleY*base.Stride+x] = npRuleGray
 	}
@@ -105,35 +178,17 @@ func (v *NowPlayingView) Set(np NowPlaying, now time.Time) error {
 	if np.ShowVolume {
 		v.drawVolume(base, areaTop)
 	} else if !np.Loading {
-		type spec struct {
+		for _, s := range []struct {
 			text string
-			size float64
+			f    font.Face
 			gray uint8
-		}
-		var specs []spec
-		if np.Artist != "" {
-			specs = append(specs, spec{np.Artist, npArtistSize, npArtistGray})
-		}
-		if np.Title != "" {
-			specs = append(specs, spec{np.Title, npTitleSize, 255})
-		}
-		faces := make([]font.Face, len(specs))
-		block := 0
-		for i, s := range specs {
-			if faces[i], err = v.fs.face(s.size); err != nil {
-				return err
+			base int
+		}{{np.Artist, af, npArtistGray, artistBase}, {np.Title, tf, 255, titleBase}} {
+			if s.text == "" {
+				continue
 			}
-			defer faces[i].Close()
-			block += capHeight(faces[i])
-		}
-		if len(specs) == 2 {
-			block += npLineGap
-		}
-		y := areaTop + (v.h-areaTop-block)/2 // Oberkante des Blocks
-		for i, s := range specs {
-			l := renderStrip(faces[i], s.text, s.gray)
-			bl := y + capHeight(faces[i])
-			l.top = bl - faces[i].Metrics().Ascent.Ceil()
+			l := renderStrip(s.f, s.text, s.gray)
+			l.top = s.base - s.f.Metrics().Ascent.Ceil()
 			if l.width > v.w-2*npMargin {
 				l.over = l.width - (v.w - 2*npMargin)
 				l.x = npMargin
@@ -142,15 +197,11 @@ func (v *NowPlayingView) Set(np NowPlaying, now time.Time) error {
 				l.x = (v.w - l.width) / 2
 			}
 			v.lines = append(v.lines, l)
-			y = bl + npLineGap
 		}
 	}
 	v.base = base
 	v.rest, v.end = nil, nil
 	v.spin = [npSpinDots]*image.Gray{}
-	if text {
-		v.start = now
-	}
 	return nil
 }
 
@@ -188,6 +239,9 @@ func (v *NowPlayingView) drawVolume(img *image.Gray, areaTop int) {
 
 // Frames liefert die nächsten Bilder ab now (Standbild: ein Bild bis zur nächsten Prüfung).
 func (v *NowPlayingView) Frames(now time.Time) []Frame {
+	if topText(now) != v.top { // Uhr weiter bzw. Wechsel Uhrzeit ↔ Datum
+		_ = v.render(now)
+	}
 	if v.np.Loading && !v.np.ShowVolume {
 		p := int(now.Sub(v.start) / npSpinStep)
 		fr := make([]Frame, 3)

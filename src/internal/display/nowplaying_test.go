@@ -80,3 +80,27 @@ func TestNowPlayingSpinner(t *testing.T) {
 		t.Fatal("mit Titel kein Ladekreisel")
 	}
 }
+
+func TestNowPlayingClock(t *testing.T) {
+	fs, _ := LoadFonts("/nicht/vorhanden.ttf")
+	v := fs.NewNowPlayingView(128, 100)
+	t0 := time.Date(2026, 10, 27, 10, 30, 0, 0, time.Local)
+	v.Set(NowPlaying{Station: "WDR 2", Artist: "Herbert Grönemeyer", Title: "Männer"}, t0)
+	if v.top != "10:30" {
+		t.Fatalf("Uhrzeit erwartet, %q", v.top)
+	}
+	clock := v.Frames(t0.Add(5 * time.Second))[0].Img
+	if v.Frames(t0.Add(10 * time.Second))[0].Img != clock {
+		t.Fatal("innerhalb der 15 s kein neues Bild")
+	}
+	date := v.Frames(t0.Add(16 * time.Second))[0].Img
+	if v.top != "Dienstag\n27. Oktober 2026" || date == clock {
+		t.Fatalf("Datum erwartet, %q", v.top)
+	}
+	if d := os.Getenv("NP_PNG"); d != "" {
+		b, _ := PNG(clock)
+		os.WriteFile(d+"/np-uhr.png", b, 0o644)
+		b, _ = PNG(date)
+		os.WriteFile(d+"/np-datum.png", b, 0o644)
+	}
+}
