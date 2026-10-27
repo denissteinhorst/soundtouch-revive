@@ -297,6 +297,7 @@ const radioScene = "radio"
 type radioState struct {
 	mu       sync.Mutex
 	station  string
+	since    time.Time // Zeitpunkt, an dem der Sender (zuletzt) gewechselt hat
 	vol      bose.Volume
 	volKnown bool
 	volUntil time.Time // bis dahin Lautstärke statt Interpret/Titel zeigen
@@ -340,7 +341,9 @@ func (s *Server) RadioLoop(ctx context.Context) {
 			st = s.startRadio(ctx, station)
 		case playing && cur == radioScene && st != nil:
 			st.mu.Lock()
-			st.station = station
+			if station != st.station {
+				st.station, st.since = station, time.Now()
+			}
 			st.mu.Unlock()
 		case !playing && cur == radioScene:
 			log.Printf("display: Wiedergabe beendet (%s %s), Senderanzeige aus", np.Source, np.PlayStatus)
@@ -350,16 +353,23 @@ func (s *Server) RadioLoop(ctx context.Context) {
 }
 
 func (s *Server) startRadio(ctx context.Context, station string) *radioState {
-	st := &radioState{station: station}
+	st := &radioState{station: station, since: time.Now()}
 	view := s.Fonts.NewNowPlayingView(s.Display.FB.W, s.Display.FB.H)
 	content := func() display.NowPlaying {
-		s.metaMu.Lock()
-		artist, title := proxy.SplitTitle(s.metaTitle)
-		// Ladekreisel, bis Metadaten kommen; sendet der Sender keine, nach metaWait nur der Sendername
-		loading := s.metaTitle == "" && time.Since(s.metaSince) < metaWait
-		s.metaMu.Unlock()
 		st.mu.Lock()
 		defer st.mu.Unlock()
+		s.metaMu.Lock()
+		meta, metaSince := s.metaTitle, s.metaSince
+		s.metaMu.Unlock()
+		// Metadaten gehören nur dann zum angezeigten Sender, wenn ihr Stream nach dem Senderwechsel
+		// begonnen hat (Bose meldet den neuen Sender vor dem Stream-Abruf; die Abfrage ist bis 1 s alt).
+		// Bis dahin Ladekreisel; sendet der Sender keine Metadaten, nach metaWait nur der Sendername.
+		var artist, title string
+		loading := time.Since(st.since) < metaWait
+		if metaSince.After(st.since.Add(-1500 * time.Millisecond)) {
+			artist, title = proxy.SplitTitle(meta)
+			loading = meta == "" && time.Since(metaSince) < metaWait
+		}
 		return display.NowPlaying{
 			Station: st.station, Artist: artist, Title: title,
 			Volume: st.vol.Actual, Mute: st.vol.Mute,
