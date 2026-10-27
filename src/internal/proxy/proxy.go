@@ -194,8 +194,10 @@ func firstURL(body []byte) string {
 	return ""
 }
 
-// Serve streamt rawURL an den Player.
-func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, rawURL string) {
+// Serve streamt rawURL an den Player. Metadaten (ICY) werden beim Sender immer angefordert; onMeta
+// erhält jeden neuen StreamTitle (z. B. „Interpret - Titel“). Der Player bekommt sie nur, wenn er
+// sie selbst angefordert hat.
+func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, rawURL string, onMeta func(string)) {
 	select {
 	case p.sem <- struct{}{}:
 		defer func() { <-p.sem }()
@@ -204,22 +206,32 @@ func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, rawURL string) {
 		return
 	}
 	var chain []Hop
-	resp, err := p.open(r.Context(), rawURL, r.Header.Get("Icy-MetaData"), &chain)
+	resp, err := p.open(r.Context(), rawURL, "1", &chain)
 	if err != nil {
 		log.Printf("stream %s: %v", hostOf(rawURL), err)
 		http.Error(w, "Sender nicht erreichbar", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+	metaint, _ := strconv.Atoi(resp.Header.Get("icy-metaint"))
+	keep := r.Header.Get("Icy-MetaData") == "1"
 	for k, v := range resp.Header {
 		lk := strings.ToLower(k)
+		if lk == "icy-metaint" && !keep {
+			continue
+		}
 		if lk == "content-type" || strings.HasPrefix(lk, "icy-") || strings.HasPrefix(lk, "ice-") {
 			w.Header()[k] = v
 		}
 	}
 	w.WriteHeader(http.StatusOK)
 	start := time.Now()
-	n, err := io.Copy(flushWriter{w}, resp.Body)
+	var n int64
+	if metaint > 0 && metaint <= 1<<20 {
+		n, err = copyICY(flushWriter{w}, resp.Body, metaint, keep, onMeta)
+	} else {
+		n, err = io.Copy(flushWriter{w}, resp.Body)
+	}
 	log.Printf("stream %s beendet nach %s, %d KB (%v)", hostOf(rawURL), time.Since(start).Round(time.Second), n/1024, err)
 }
 

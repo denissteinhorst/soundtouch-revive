@@ -272,3 +272,40 @@ func (c *Client) Standby(ctx context.Context) (bool, error) {
 	}
 	return bytes.Contains(b, []byte(`source="STANDBY"`)), nil
 }
+
+// NowPlaying ist der Auszug aus /now_playing, den die Senderanzeige braucht.
+type NowPlaying struct {
+	Source      string `xml:"source,attr"`
+	Track       string `xml:"track"`
+	Artist      string `xml:"artist"`
+	StationName string `xml:"stationName"`
+	PlayStatus  string `xml:"playStatus"`
+}
+
+// NowPlaying liest den Wiedergabezustand.
+func (c *Client) NowPlaying(ctx context.Context) (NowPlaying, error) {
+	var np NowPlaying
+	b, err := c.do(ctx, http.MethodGet, "/now_playing", nil, 5*time.Second)
+	if err != nil {
+		return np, err
+	}
+	err = xml.Unmarshal(b, &np)
+	return np, err
+}
+
+// Volume ist die Lautstärke (0–100) und der Stummzustand.
+type Volume struct {
+	Actual int  `xml:"actualvolume"`
+	Mute   bool `xml:"muteenabled"`
+}
+
+// Volume liest die Lautstärke.
+func (c *Client) Volume(ctx context.Context) (Volume, error) {
+	var v Volume
+	b, err := c.do(ctx, http.MethodGet, "/volume", nil, 3*time.Second)
+	if err != nil {
+		return v, err
+	}
+	err = xml.Unmarshal(b, &v)
+	return v, err
+}

@@ -29,9 +29,10 @@ type Scene struct {
 // Overlay zeigt Szenen an. Es schreibt NUR zu den Bildwechseln und liest/überschreibt nicht
 // fortlaufend: Schreiben direkt nach Bose-Neuzeichnungen (Polling 10–50 ms) fiel in laufende
 // SPI-Übertragungen des Treibers und hat den OLED-Controller abstürzen lassen (schwarz bis stromlos).
-// Damit Bose im Standby nicht dazwischen zeichnet, schaltet der Aufrufer die Bose-Uhr ab.
+// Damit Bose nicht dazwischen zeichnet, hält Hold dessen Zeichen-Thread an, solange eine Szene läuft.
 type Overlay struct {
 	FB     *FB
+	Hold   *BoseHold // nil = Bose zeichnet weiter, nur der Wächter überdeckt
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -105,6 +106,19 @@ func (o *Overlay) WaitBlank(max time.Duration) bool {
 	return false
 }
 
+// blankIfStale leert das Display, falls Bose nach dem Ende einer Szene nicht selbst neu zeichnet
+// (sonst bliebe unser letztes Bild stehen, z. B. wenn Bose gerade nichts anzeigen will).
+func (o *Overlay) blankIfStale(last *image.Gray) {
+	time.Sleep(holdGrace + 1500*time.Millisecond)
+	if o.Running() {
+		return
+	}
+	if same, err := o.FB.Matches(last); err == nil && same {
+		log.Printf("display: Bose hat nach der Szene nicht gezeichnet, Display geleert")
+		_ = o.FB.Write(image.NewGray(last.Rect))
+	}
+}
+
 // guard prüft einmal pro Sekunde (nur lesend), ob Bose über unser Bild gezeichnet hat. Dann wird
 // gewartet, bis Bose fertig ist (300 ms unverändert), und unser Bild einmal neu geschrieben –
 // nie während einer laufenden Bose-Übertragung und höchstens einmal pro Sekunde.
@@ -140,8 +154,6 @@ func (o *Overlay) watchMem(ctx context.Context, cur func() *image.Gray) {
 	// eigener Thread mit hoher Priorität, damit Bildberechnungen (niedrige Priorität) den Wächter
 	// nicht verzögern; endet die Goroutine, beendet Go auch den Thread.
 	LockThreadPriority(-15)
-	t := time.NewTicker(4 * time.Millisecond)
-	defer t.Stop()
 	n, k := 0, 0
 	defer func() {
 		if n > 0 {
@@ -149,23 +161,29 @@ func (o *Overlay) watchMem(ctx context.Context, cur func() *image.Gray) {
 		}
 	}()
 	for {
+		// Bose angehalten: nur noch Sicherheitsnetz, selten und vollständig prüfen
+		frozen := o.Hold.Frozen()
+		tick := 4 * time.Millisecond
+		if frozen {
+			tick = 50 * time.Millisecond
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
-			img := cur()
-			if img == nil {
-				continue
-			}
-			k++
-			if o.FB.QuickDiffers(img) {
+		case <-time.After(tick):
+		}
+		img := cur()
+		if img == nil {
+			continue
+		}
+		k++
+		if !frozen && o.FB.QuickDiffers(img) {
+			_ = o.FB.Write(img)
+			n++
+		} else if frozen || k%12 == 0 { // sonst alle ~50 ms vollständig vergleichen
+			if same, _ := o.FB.Matches(img); !same {
 				_ = o.FB.Write(img)
 				n++
-			} else if k%12 == 0 { // alle ~50 ms vollständig vergleichen
-				if same, _ := o.FB.Matches(img); !same {
-					_ = o.FB.Write(img)
-					n++
-				}
 			}
 		}
 	}
@@ -175,6 +193,14 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 	if s.OnDone != nil {
 		defer s.OnDone()
 	}
+	o.Hold.Acquire()
+	var last *image.Gray
+	defer func() {
+		o.Hold.Release()
+		if last != nil {
+			go o.blankIfStale(last)
+		}
+	}()
 	var before *image.Gray
 	if s.Restore {
 		if b, err := o.FB.Read(); err == nil {
@@ -205,15 +231,18 @@ func (o *Overlay) run(ctx context.Context, s Scene) {
 	}
 	for i := 0; ; {
 		f := s.Frames[i]
-		curMu.Lock()
-		curImg = f.Img
-		curMu.Unlock()
-		if err := o.FB.Write(f.Img); err != nil {
-			log.Printf("display: %v", err)
-			return
+		if f.Img != last { // gleiches Bild erneut (Standbild einer More-Szene): nicht neu schreiben
+			curMu.Lock()
+			curImg = f.Img
+			curMu.Unlock()
+			if err := o.FB.Write(f.Img); err != nil {
+				log.Printf("display: %v", err)
+				return
+			}
+			last = f.Img
 		}
 		until := end
-		if f.Dur > 0 && (len(s.Frames) > 1 || s.Loop) {
+		if f.Dur > 0 && (len(s.Frames) > 1 || s.Loop || s.More != nil) {
 			if t := time.Now().Add(f.Dur); t.Before(until) {
 				until = t
 			}

@@ -13,7 +13,7 @@ Ergebnis: Die 6 Preset-Tasten (Gerät und Fernbedienung) spielen frei wählbare 
 3. **Erst prüfen, dann weiter.** Jeder Schritt unten hat ein Prüfkriterium. Ist es nicht erfüllt, gilt die zugehörige **Abbruch-/Ausweichregel** in Abschnitt 11. Nicht improvisieren.
 4. **Hartes Gate:** Vor `scripts/install.sh` muss ein verifiziertes Backup (Abschnitt 6) existieren.
 5. **Geheimnisse:**
-   - Das Sitzungspasswort der Weboberfläche (`NNNN-NNNN`, steht nach jedem Start 60 s im Display) liest der Nutzer ab und nennt es bei Bedarf. Nie ins Repo und nie in Commits schreiben. SSH (nur mit Wartungs-Stick) ist ohne Passwort.
+   - Das Sitzungspasswort der Weboberfläche (`NNNN-NNNN`, steht nach jedem Start 30 s im Display) liest der Nutzer ab und nennt es bei Bedarf. Nie ins Repo und nie in Commits schreiben. SSH (nur mit Wartungs-Stick) ist ohne Passwort.
    - Keine Passwörter ausprobieren oder erraten. Wird SSH unerwartet abgelehnt, gilt Fall E (Notschalter-Stick).
    - WLAN-Passwörter tippt der Nutzer selbst in die Weboberfläche ein.
    - Den Syslog des Geräts (`logread`) rund um einen WLAN-Test nicht lesen, weil die Bose-Firmware die Passphrase dort protokollieren kann.
@@ -169,7 +169,7 @@ Ablauf:
 2. Originale sichern (`/mnt/nv/strev/etc/orig`).
 3. Firewall-Skript aus dem Original ableiten.
 4. Dateien übertragen und Prüfsummen vergleichen.
-5. Neustart. Danach zeigt das Display 60 s lang den Boot-Bildschirm mit `https://<IP>` und dem Sitzungspasswort.
+5. Neustart. Danach zeigt das Display 30 s lang den Boot-Bildschirm mit `https://<IP>` und dem Sitzungspasswort.
 
 **Prüfkriterium:** Am Ende stehen `Weboberfläche: HTTP 200` und der Zertifikats-Fingerabdruck.
 
@@ -267,7 +267,7 @@ Nach 90 s ist `scripts/status.sh` wieder vollständig.
 ---
 
 ## 10. Endzustand (Nutzer, ohne Assistent)
-1. Es gibt kein dauerhaftes Passwort: Nach jedem Start steht das Sitzungspasswort 60 s im Display.
+1. Es gibt kein dauerhaftes Passwort: Nach jedem Start steht das Sitzungspasswort 30 s im Display.
 2. Über die Weboberfläche das Heim-WLAN einrichten (8.4), falls das Gerät per WLAN laufen soll.
 3. LAN-Kabel ziehen bzw. das Gerät an den Router hängen. Das Gerät bekommt eine neue IP im Heimnetz (Router-Liste), die Oberfläche ist unter `https://<neue IP>/` erreichbar.
 4. **Wartungs-Stick abziehen.** Ohne Stick ist im Heimnetz nur HTTPS offen. Den Stick aufbewahren.

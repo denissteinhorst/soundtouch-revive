@@ -75,8 +75,7 @@ func runCore(args []string) {
 	fs := flag.NewFlagSet("core", flag.ExitOnError)
 	cfgPath := fs.String("config", filepath.Join(baseDir, "data/config.json"), "Konfiguration")
 	iptables := fs.String("iptables", "/usr/sbin/iptables", "iptables (leer = keine Firewall-Steuerung)")
-	bootSec := fs.Int("boot-screen", 60, "Boot-Bildschirm (Adresse + Sitzungspasswort) so viele Sekunden zeigen (0 = aus)")
-	idle := fs.Bool("idle-screen", true, "im Standby Matrix-Regen mit Uhr statt der Bose-Uhr zeigen")
+	bootSec := fs.Int("boot-screen", core.BootSeconds, "Boot-Bildschirm (Adresse + Sitzungspasswort) so viele Sekunden zeigen (0 = aus)")
 	_ = fs.Parse(args)
 
 	f := fw.New(*iptables)
@@ -105,6 +104,7 @@ func runCore(args []string) {
 		// der Kernel teilt die CPU nach Priorität (bei GOMAXPROCS=1 blockierte die Berechnung den Wächter)
 		runtime.GOMAXPROCS(2)
 		s.Display = display.NewOverlay(fb)
+		s.Display.Hold = display.NewBoseHold()
 		if s.Fonts, err = display.LoadFonts(display.DeviceFont); err != nil {
 			log.Printf("display: Schrift: %v", err)
 			s.Display = nil
@@ -128,9 +128,7 @@ func runCore(args []string) {
 		}
 		go s.BootScreen(context.Background(), *bootSec)
 	}
-	if *idle {
-		go s.IdleLoop(context.Background())
-	}
+	go s.RadioLoop(context.Background())
 	go func() {
 		for range time.Tick(30 * time.Second) {
 			f.Resync()

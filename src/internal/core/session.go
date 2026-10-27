@@ -96,6 +96,6 @@ func (s *Server) sessionRenew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	go s.BootScreen(context.Background(), 60)
+	go s.BootScreen(context.Background(), BootSeconds)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

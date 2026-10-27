@@ -8,9 +8,12 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
+	"soundtouch-revive/internal/bose"
 	"soundtouch-revive/internal/display"
+	"soundtouch-revive/internal/proxy"
 )
 
 // DisplayRoutes ergänzt die interne API um das Display (nur wenn ein Framebuffer vorhanden ist).
@@ -174,12 +177,8 @@ func (s *Server) displayEffect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Name {
-	case "matrix", "matrix-clock":
-		gen := s.Fonts.MatrixFrames
-		if req.Name == "matrix-clock" {
-			gen = s.Fonts.MatrixClockFrames
-		}
-		frames, err := gen(s.Display.FB.W, s.Display.FB.H, req.Seconds, req.FPS)
+	case "matrix":
+		frames, err := s.Fonts.MatrixFrames(s.Display.FB.W, s.Display.FB.H, req.Seconds, req.FPS)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -190,7 +189,7 @@ func (s *Server) displayEffect(w http.ResponseWriter, r *http.Request) {
 		}
 		s.ShowScene(display.Scene{Name: req.Name, Frames: frames, Total: total})
 	default:
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "unbekannter Effekt (verfügbar: matrix, matrix-clock)"})
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "unbekannter Effekt (verfügbar: matrix)"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -221,6 +220,9 @@ func (s *Server) displaySnapshot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/png")
 	_, _ = w.Write(b)
 }
+
+// BootSeconds: so lange stehen Adresse und Sitzungspasswort nach dem Start im Display.
+const BootSeconds = 30
 
 // BootLayout ist der Boot-Bildschirm: Marke, „Konfiguration“, Linie, Adresse, Sitzungspasswort,
 // unten ein Balken, der in seconds Sekunden auf null schrumpft. Nullen mit Schrägstrich.
@@ -289,25 +291,106 @@ func (s *Server) currentScene() (string, time.Time) {
 	return s.sceneName, s.sceneEnd
 }
 
-const (
-	idleScene = "idle"
-	idleChunk = 5 // Sekunden pro Abschnitt (klein, damit die Berechnung den Wächter nicht ausbremst)
-	idleFirst = 1 // erster Abschnitt nach dem Standby: kurz, damit die Uhr sofort erscheint
-	idleFPS   = 12
-)
+const radioScene = "radio"
 
-// IdleLoop zeigt im Standby den Idle-Bildschirm (Matrix-Regen mit Uhr) statt der Bose-Uhr.
-// Die Bilder enthalten die Uhrzeit fest eingebaut, deshalb werden sie in Abschnitten berechnet;
-// der nächste Abschnitt liegt schon fertig, wenn der vorige endet (Scene.More, keine Pause, in der
-// Bose dazwischenzeichnen könnte). Eigene Szenen (Boot-Bildschirm, `strev display …`) haben Vorrang;
-// kurz vor ihrem Ende wird der Idle-Bildschirm vorbereitet und schließt nahtlos an.
-// Beim Einschalten des Geräts endet die Szene durch ShowScene.
-func (s *Server) IdleLoop(ctx context.Context) {
+// radioState ist der Zustand der Senderanzeige (geteilt zwischen Abfrage-Schleifen und Szene).
+type radioState struct {
+	mu       sync.Mutex
+	station  string
+	vol      bose.Volume
+	volKnown bool
+	volUntil time.Time // bis dahin Lautstärke statt Interpret/Titel zeigen
+}
+
+// volumeShow: so lange bleibt die Lautstärke nach einer Änderung sichtbar.
+const volumeShow = 2500 * time.Millisecond
+
+// RadioLoop zeigt während der Wiedergabe eigener Sender (LOCAL_INTERNET_RADIO) die Senderanzeige
+// statt der Bose-Anzeige: Sendername, Linie, Interpret und Titel (aus den ICY-Metadaten des
+// Streams). Weil Bose während der Szene nicht zeichnet (BoseHold), zeigt sie auch Lautstärke und
+// Stummschaltung selbst an. Andere Quellen (Bluetooth, AUX …) und der Standby gehören Bose.
+func (s *Server) RadioLoop(ctx context.Context) {
 	if s.Display == nil {
 		return
 	}
-	w, h := s.Display.FB.W, s.Display.FB.H
-	t := time.NewTicker(200 * time.Millisecond)
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	var st *radioState
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		np, err := s.Bose.NowPlaying(ctx)
+		if err != nil {
+			continue
+		}
+		playing := np.Source == "LOCAL_INTERNET_RADIO" && (np.PlayStatus == "PLAY_STATE" || np.PlayStatus == "BUFFERING_STATE")
+		station := np.StationName
+		if station == "" {
+			station = np.Track
+		}
+		cur, _ := s.currentScene()
+		switch {
+		case playing && cur == "":
+			st = s.startRadio(ctx, station)
+		case playing && cur == radioScene && st != nil:
+			st.mu.Lock()
+			st.station = station
+			st.mu.Unlock()
+		case !playing && cur == radioScene:
+			log.Printf("display: Wiedergabe beendet (%s %s), Senderanzeige aus", np.Source, np.PlayStatus)
+			s.Display.Stop()
+		}
+	}
+}
+
+func (s *Server) startRadio(ctx context.Context, station string) *radioState {
+	st := &radioState{station: station}
+	view := s.Fonts.NewNowPlayingView(s.Display.FB.W, s.Display.FB.H)
+	content := func() display.NowPlaying {
+		s.metaMu.Lock()
+		artist, title := proxy.SplitTitle(s.metaTitle)
+		s.metaMu.Unlock()
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		return display.NowPlaying{
+			Station: st.station, Artist: artist, Title: title,
+			Volume: st.vol.Actual, Mute: st.vol.Mute,
+			ShowVolume: st.vol.Mute || time.Now().Before(st.volUntil),
+		}
+	}
+	now := time.Now()
+	if err := view.Set(content(), now); err != nil {
+		log.Printf("display: Senderanzeige: %v", err)
+		return nil
+	}
+	pctx, cancel := context.WithCancel(ctx)
+	go s.pollVolume(pctx, st)
+	s.setScene(radioScene, now.Add(24*time.Hour))
+	s.Display.Show(display.Scene{
+		Name:   radioScene,
+		Frames: view.Frames(now),
+		Total:  24 * time.Hour,
+		More: func() []display.Frame {
+			now := time.Now()
+			if err := view.Set(content(), now); err != nil {
+				log.Printf("display: Senderanzeige: %v", err)
+			}
+			return view.Frames(now)
+		},
+		OnDone: func() {
+			cancel()
+			s.setScene("", time.Time{})
+		},
+	})
+	return st
+}
+
+// pollVolume fragt die Lautstärke ab, solange die Senderanzeige läuft (Bose zeichnet sie dann nicht).
+func (s *Server) pollVolume(ctx context.Context, st *radioState) {
+	t := time.NewTicker(300 * time.Millisecond)
 	defer t.Stop()
 	for {
 		select {
@@ -315,71 +398,15 @@ func (s *Server) IdleLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		cur, end := s.currentScene()
-		if cur == idleScene || (cur != "" && time.Until(end) > 4*time.Second) {
-			continue
-		}
-		if standby, err := s.Bose.Standby(ctx); err != nil || !standby {
-			continue
-		}
-		t0 := time.Now()
-		if cur != "" {
-			t0 = end
-		}
-		// gen berechnet den Abschnitt ab t0 und lässt Bilder weg, deren Zeit schon vorbei ist
-		mg, err := s.Fonts.NewMatrixClockGen(w, h, idleFPS) // ein Regen für die ganze Standby-Phase
+		v, err := s.Bose.Volume(ctx)
 		if err != nil {
-			log.Printf("display: Idle-Bildschirm: %v", err)
 			continue
 		}
-		gen := func(t0 time.Time, secs int) ([]display.Frame, time.Time) {
-			fr := mg.Frames(secs*idleFPS, t0)
-			if len(fr) == 0 {
-				return nil, t0
-			}
-			next := t0.Add(time.Duration(len(fr)) * fr[0].Dur)
-			if skip := int(time.Since(t0) / fr[0].Dur); skip > 0 {
-				if skip >= len(fr) {
-					return nil, next
-				}
-				fr = fr[skip:]
-			}
-			return fr, next
+		st.mu.Lock()
+		if st.volKnown && v != st.vol {
+			st.volUntil = time.Now().Add(volumeShow)
 		}
-		first, next := gen(t0, idleFirst)
-		if first == nil {
-			continue
-		}
-		if d := time.Until(t0); d > 0 {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(d):
-			}
-		}
-		if c, _ := s.currentScene(); c != cur {
-			continue // währenddessen hat sich etwas geändert
-		}
-		pending := make(chan []display.Frame, 1)
-		start := func() {
-			n0 := next
-			go func() {
-				// eigener Thread mit niedriger Priorität: Der Kernel unterbricht die Berechnung, sobald der
-				// Display-Wächter (hohe Priorität) aufwacht. Der Thread endet mit der Goroutine.
-				display.LockThreadPriority(10)
-				fr, nx := gen(n0, idleChunk)
-				next = nx // nur vom jeweils einen Hintergrundlauf gesetzt, gelesen erst nach dem Empfang
-				pending <- fr
-			}()
-		}
-		start()
-		more := func() []display.Frame {
-			fr := <-pending
-			if fr != nil {
-				start()
-			}
-			return fr
-		}
-		s.ShowScene(display.Scene{Name: idleScene, Frames: first, Total: 24 * time.Hour, More: more})
+		st.vol, st.volKnown = v, true
+		st.mu.Unlock()
 	}
 }

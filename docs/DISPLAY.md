@@ -35,7 +35,18 @@ Weil Bose ständig neu zeichnet, reicht es nicht, einmal ein Bild zu schreiben: 
 4. Hat Bose gezeichnet, kopiert der Wächter **sofort** unser Bild zurück. Das passiert vor der verzögerten SPI-Übertragung des Treibers. Ans Panel geht dann nur unser Bild, und es entstehen **keine zusätzlichen Übertragungen**. Der Treiber bündelt weiterhin.
 5. `core` läuft dafür mit leicht erhöhter Priorität (`nice -5`), damit das Zurückkopieren das Rennen gewinnt.
 
-Ergebnis: **flackerfrei**, vom Nutzer bestätigt (20 s ohne ein einziges Flackern bei 163 überdeckten Bose-Neuzeichnungen). Kosten: ≈8 % CPU, solange eine Szene läuft. Im Leerlauf ohne Szene: 0 %.
+Das allein reicht aber **nicht**: Der Kernel (3.14, `PREEMPT_NONE`, HZ 100) weckt den Wächter teils erst nach 40–46 ms, selbst mit Echtzeit-Priorität. In ~20 % der Fälle startet die SPI-Übertragung, bevor zurückkopiert ist, und das Bose-Bild blitzt kurz auf (sichtbar v. a. beim Boot-Bildschirm). Ein eigener Wächter-Prozess mit `SCHED_FIFO` half nicht und wurde vom Bose-Kernel abgeschossen (`RT Watchdog Timeout`).
+
+### Bose anhalten statt überdecken (`display.BoseHold`)
+Gezeichnet wird in BoseApp ausschließlich vom Thread **`ViewManagerTask`** (gemessen: hält man ihn an, ändert sich der Framebuffer nicht mehr; vorher 257 Neuzeichnungen in 31 s, angehalten 0). Solange eine Szene läuft, hält strev **nur diesen einen Thread** per `ptrace` an (`PTRACE_SEIZE` + `PTRACE_INTERRUPT`, kein Signal an den Prozess):
+- Bose zeichnet dann gar nicht mehr → kein Rennen, **kein Flackern**.
+- BoseApp läuft sonst normal weiter: Audio, API, Tasten, Lautstärke, Senderwechsel (geprüft: 300 s im Standby, 40 s während der Wiedergabe; PID, Speicher unverändert).
+- Nach dem Ende der Szene (plus 400 ms, damit ein Szenenwechsel keine Lücke hat) wird der Thread freigegeben und Bose zeichnet sofort weiter. Zeichnet Bose binnen 2 s nicht, leert strev das Display.
+- **Absturzsicher:** Endet strev (auch per `SIGKILL`), gibt der Kernel den Thread automatisch frei.
+- Startet BoseApp neu, wird der neue Thread binnen 5 s erneut angehalten.
+- Der Wächter läuft als Sicherheitsnetz weiter, bei angehaltenem Bose nur alle 50 ms (≈0 % CPU statt ≈8 %).
+
+Nebenwirkung: Bose zeigt während einer Szene auch keine eigenen Einblendungen (Lautstärke, Stumm). Die Senderanzeige zeichnet diese deshalb selbst.
 
 ### Warum nicht anders (Lektionen)
 | Ansatz | Ergebnis |
@@ -61,10 +72,11 @@ Scene{
 ```
 
 Regeln, die `core` (`Server.ShowScene`) durchsetzt:
-- Szenen laufen **nur im Standby** (`GET :8090/now_playing` → `source="STANDBY"`). Ist das Gerät an, entfällt die Szene.
+- Szenen laufen **nur im Standby** (`GET :8090/now_playing` → `source="STANDBY"`). Ist das Gerät an, entfällt die Szene. Ausnahme: die Senderanzeige (Abschnitt 7).
 - Wird das Gerät während einer Szene **eingeschaltet** (Preset, Bluetooth, AUX …), endet die Szene innerhalb einer Sekunde, und Bose übernimmt. Wir zeichnen nie gegen eine laufende Wiedergabe-Anzeige.
 - Es läuft immer nur **eine** Szene, eine neue ersetzt die alte.
 - Nach dem Ende zeichnet Bose von selbst wieder, es muss nichts „zurückgeschrieben“ werden.
+- `Scene.More` liefert Bilder nach (z. B. Scrollen); ein Bild, das identisch (derselbe Zeiger) noch einmal kommt, wird nicht erneut geschrieben.
 - Animationen: höchstens **15 Bilder/s**.
 
 ## 4. Inhalte erzeugen
@@ -157,23 +169,43 @@ Auf dem Gerät gibt es dasselbe als `strev display …`. Dahinter steht die inte
 Ablauf beim Start (`core.BootScreen`):
 1. Warten, bis die Bose-API antwortet und `networkInfo` eine IP für `eth0` oder `wlan0` meldet (höchstens 3 min).
 2. Das Sitzungspasswort existiert bereits: Beim Start von `core` wird es neu erzeugt bzw. nach einem reinen `core`-Neustart aus `/var/volatile/strev/session` übernommen.
-3. Layout rendern und als Szene mit 61 Bildern zeigen (ein Bild pro Sekunde, schrumpfender Balken), Dauer 60 s.
+3. Layout rendern und als Szene zeigen (ein Bild pro Sekunde, schrumpfender Balken), Dauer **30 s** (`core.BootSeconds`, auch bei `strev passwd`).
 4. Nach einem reinen `core`-Neustart (gleicher Gerätestart) gibt es **keinen** erneuten Boot-Bildschirm, das Passwort bleibt gleich.
 
 Option: `strev core -boot-screen 0` schaltet den Boot-Bildschirm ab.
 
-## 7. Eigene Bildschirme hinzufügen (für Entwickler)
+## 7. Senderanzeige (während der Wiedergabe)
+
+`core.RadioLoop` fragt jede Sekunde `now_playing` ab. Läuft ein eigener Sender (`LOCAL_INTERNET_RADIO`, `PLAY_STATE`/`BUFFERING_STATE`), ersetzt die Szene `radio` die Bose-Anzeige:
+
+| Zeile | Inhalt | Größe / Helligkeit |
+|---|---|---|
+| oben | Sendername (`stationName` von Bose) | 11 px, Grau 150 |
+| Linie | 1 px, 24 px Rand | Grau 90 |
+| Mitte | Interpret | 11 px, Grau 200 |
+| darunter | Titel | 17 px, weiß |
+
+Interpret und Titel stehen zusammen mittig unter der Linie, alles zentriert. Sie stammen aus den **ICY-Metadaten** des Streams: Der Proxy fordert sie beim Sender immer an (`Icy-MetaData: 1`), liest `StreamTitle='Interpret - Titel'` und entfernt die Metadaten, bevor der Stream an Bose geht (Bose selbst meldet bei unseren Sendern als `track` nur den Sendernamen). Ohne „ - “ gilt alles als Titel; nicht-UTF-8 wird als Latin-1 gelesen.
+
+**Scrollen:** Ist eine Zeile breiter als das Display (abzüglich 4 px Rand), steht sie zuerst linksbündig (3 s), scrollt dann einmal bis zum Ende (30 px/s, 15 Bilder/s), bleibt dort 2 s, springt zurück und scrollt nach **15 s** erneut. Stehen beide Zeilen über, scrollen sie gleichzeitig. Der Text wird einmal gerastert und pro Bild nur verschoben. Ohne Scrollen wird das Bild nicht neu geschrieben.
+
+**Lautstärke/Stumm:** Ändert sich die Lautstärke (Abfrage alle 300 ms), stehen 2,5 s lang „Lautstärke N“ und ein Balken an Stelle von Interpret/Titel; bei Stummschaltung dauerhaft „Stumm“.
+
+Die Szene endet, sobald die Wiedergabe endet, die Quelle wechselt (Bluetooth, AUX …) oder das Gerät in den Standby geht; dann zeichnet wieder Bose. CPU: ≈6 % für strev während der Wiedergabe (inkl. Stream-Proxy).
+
+## 8. Eigene Bildschirme hinzufügen (für Entwickler)
 
 1. **Layout entwerfen:** Am Gerät mit `scripts/display.sh layout -s 60 '<json>'` ausprobieren und mit `scripts/display.sh snapshot` prüfen. Snapshot vergrößern: `sips -z 400 512 display.png --out gross.png`. Abstände misst man am einfachsten über die hellen Zeilen im Snapshot.
 2. **Im Code verankern:** wie `core.BootLayout` eine Funktion schreiben, die ein `display.Layout` liefert. Rendern mit `s.Fonts.RenderLayout(...)`, anzeigen mit `s.ShowScene(display.Scene{...})`. Für Animationen eine Liste von `display.Frame` mit `Dur` erzeugen.
 3. **Auslöser:** zurzeit nur der Start. Geplant sind Bose-Ereignisse über den WebSocket von Port 8080 (siehe [`TODO.md`](TODO.md), D4).
 4. **Testen:** Unit-Tests in `src/internal/display/*_test.go` arbeiten mit einer Datei statt `/dev/fb0` (ohne mmap), sie prüfen Rand, Abstände, Countdown und Overlay-Verhalten.
 
-## 8. Sicherheitsregeln (verbindlich)
+## 9. Sicherheitsregeln (verbindlich)
 
 1. **Nie per `write()` gegen Bose anschreiben.** Auf dem Gerät nur über mmap (`FB.Map()`) schreiben. `FB.Write` nutzt automatisch mmap, sobald es eingerichtet ist.
 2. **Animationen höchstens 15 Bilder/s.** Der Wächter kopiert nur zurück, wenn Bose gezeichnet hat.
-3. **Nur im Standby** anzeigen und beim Einschalten sofort aufhören (`ShowScene`).
+3. **Nur im Standby** anzeigen und beim Einschalten sofort aufhören (`ShowScene`). Einzige Ausnahme ist die Senderanzeige, die nur während der Wiedergabe eigener Sender läuft.
+7. Bose nur über `BoseHold` anhalten (nur `ViewManagerTask`, nie den ganzen Prozess, kein `SIGSTOP`), und nur solange eine Szene läuft. Keine Echtzeit-Priorität (`SCHED_FIFO`): Der Bose-Kernel beendet solche Prozesse (`RT Watchdog Timeout`).
 4. Panel-Register unter `/sys/class/graphics/fb0/device/` (`contrast`, `dpower`, `reset`, `grayscale_table` …) **nicht** beschreiben.
 5. **Display schwarz** und kein Tastendruck hilft: Gerät **15 s stromlos** machen. Ein Software-Neustart setzt den OLED-Controller nicht zurück. Im Zweifel vorher den Notschalter setzen (`docs/USB-STICK.md`), damit beim Start kein eigener Code läuft.
 6. Bose-Schriften nie ins Repo kopieren (Monotype-Lizenz), nur zur Laufzeit von `/opt/Bose` lesen.

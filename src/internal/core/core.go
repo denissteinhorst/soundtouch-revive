@@ -55,6 +55,10 @@ type Server struct {
 	sceneMu   sync.Mutex
 	sceneName string // Name der laufenden Szene ("" = keine)
 	sceneEnd  time.Time
+
+	metaMu    sync.Mutex
+	metaGen   int    // zählt Stream-Starts; nur der neueste Stream setzt Metadaten
+	metaTitle string // letzter ICY-StreamTitle des laufenden Streams
 }
 
 // WifiResult ist das Ergebnis des letzten WLAN-Tests.
@@ -165,7 +169,19 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	p := s.config().Presets[n-1]
 	log.Printf("stream: Taste %d (%s)", n, p.Name)
-	s.Proxy.Serve(w, r, p.URL)
+	s.metaMu.Lock()
+	s.metaGen++
+	gen := s.metaGen
+	s.metaTitle = ""
+	s.metaMu.Unlock()
+	s.Proxy.Serve(w, r, p.URL, func(t string) {
+		s.metaMu.Lock()
+		if gen == s.metaGen && t != s.metaTitle {
+			s.metaTitle = t
+			log.Printf("stream: Titel %q", t)
+		}
+		s.metaMu.Unlock()
+	})
 }
 
 func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {

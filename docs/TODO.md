@@ -1,16 +1,17 @@
-# Offene Punkte (Stand 26.10.2026, spätabends)
+# Offene Punkte (Stand 27.10.2026)
 
-Reihenfolge der Display-Arbeiten nach Vorgabe des Nutzers: **1. Boot-Bildschirm ✅ → 2. Idle-Bildschirm → 3. Senderanzeige → 4. Bose-Texte ersetzen.**
+Reihenfolge der Display-Arbeiten nach Vorgabe des Nutzers: **1. Boot-Bildschirm ✅ → 2. Idle-Bildschirm (zurückgestellt, Bose-Uhr) → 3. Senderanzeige (umgesetzt, Test durch Nutzer) → 4. Bose-Texte ersetzen.**
 
 ## Display
 | # | Aufgabe | Stand / Hinweise |
 |---|---|---|
-| D1 | **Idle-Bildschirm** (Standby): eigene Uhr bzw. eigenes Layout statt der Bose-Uhr | offen. Der Inhalt muss noch mit dem Nutzer abgestimmt werden. Technisch: Szene dauerhaft im Standby, endet beim Einschalten. Bose zeichnet im Standby alle paar 100 ms neu, der mmap-Wächter kostet ≈8 % CPU → für den Dauerbetrieb effizienter machen (z. B. nur in den Zeitfenstern nach Bose-Neuzeichnungen engmaschig prüfen). Bose schaltet das Panel im Standby nach einiger Zeit ab, ein Tastendruck weckt es. Klären, ob und wie wir das Panel eingeschaltet halten. Einbrennschutz (Inhalt regelmäßig ein paar Pixel verschieben) |
-| D2 | **Senderanzeige beim Abspielen** gestalten | offen. Während der Wiedergabe zeichnet Bose den Now-Playing-Bildschirm, Szenen laufen derzeit nur im Standby |
+| D1 | **Idle-Bildschirm** (Standby) | zurückgestellt: Im Standby zeigt wieder die Bose-Uhr. Die Matrix-Uhr liegt auf Branch `feature/matrix-uhr` (inkl. Versuch mit externem Wächter-Prozess). Für einen Neuanfang: `BoseHold` nutzen (Abschnitt 2 in `DISPLAY.md`), dann flackert nichts mehr |
+| D2 | **Senderanzeige beim Abspielen** | umgesetzt (`DISPLAY.md`, Abschnitt 7), Abnahme durch den Nutzer offen: Tasten/Fernbedienung während der Anzeige, Scrollen, Lautstärke, längerer Betrieb (stundenlang angehaltener `ViewManagerTask`) |
 | D3 | **Bose-Meldung ersetzen:** „Wählen Sie ein Preset oder erkunden Sie Musik in der SoundTouch® App“ (erscheint z. B. nach einem Preset-Fehler; die App gibt es nicht mehr) | offen |
 | D4 | **Auslöser über Bose-Ereignisse** (WebSocket Port 8080: Preset gewählt, Quellenwechsel BT/AUX/AirPlay, Lautstärke, Ein/Aus, Netzwerkstatus, Fehler) | offen, Grundlage für D1–D3 |
 | D5 | Matrix-Regen fein einstellen (Tempo, Dichte, Zeichen, Helligkeit) | optional. Abgenommener Stand: Tag `matrix-regen-v1` |
-| D6 | Idee des Nutzers: Uhrzeit aus Matrix-Zeichen im Regen (wie Beispielbild) | nicht umgesetzt |
+| D6 | Uhrzeit aus Matrix-Zeichen im Regen | auf Branch `feature/matrix-uhr` archiviert |
+| D9 | Einblendungen, die Bose während einer Szene nicht mehr zeigt (z. B. „Preset gespeichert“), bei Bedarf selbst zeichnen | offen |
 | D7 | Seite „Display“ in der Weboberfläche (Layouts/Effekte ohne SSH steuern) | Idee |
 | D8 | Sitzungspasswort erneut anzeigen ohne Neustart, z. B. per Tastenkombination am Gerät | Idee (heute: Neustart oder `scripts/passwort-neu.sh` mit Stick) |
 

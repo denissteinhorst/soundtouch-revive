@@ -60,7 +60,7 @@ Eingehend lässt die Bose-eigene Firewall nur das **eigene Subnetz** zu. IPv6 gi
 
 ## Sicherheit der Weboberfläche
 - **TLS:** TLS 1.2/1.3, selbstsigniertes ECDSA-P-256-Zertifikat, auf dem Gerät erzeugt, `notAfter` 9999-12-31. Es gibt keinen HTTP-Listener (Port 80 gehört Bose).
-- **Passwort:** Sitzungspasswort `NNNN-NNNN` aus `crypto/rand`, bei jedem Start neu, 60 s im Display angezeigt (nur wer vor dem Gerät steht, kann es lesen). Gespeichert als PBKDF2-HMAC-SHA256 (100 000 Iterationen), Klartext nur im Speicher von `core`. 10⁸ Möglichkeiten; mit der Sperre unten dauert Durchprobieren im Mittel Jahre. SSH (nur mit Stick) ist bewusst ohne Passwort.
+- **Passwort:** Sitzungspasswort `NNNN-NNNN` aus `crypto/rand`, bei jedem Start neu, 30 s im Display angezeigt (nur wer vor dem Gerät steht, kann es lesen). Gespeichert als PBKDF2-HMAC-SHA256 (100 000 Iterationen), Klartext nur im Speicher von `core`. 10⁸ Möglichkeiten; mit der Sperre unten dauert Durchprobieren im Mittel Jahre. SSH (nur mit Stick) ist bewusst ohne Passwort.
 - **Brute-Force:** pro IP nach 5 Fehlversuchen 5 min Sperre (Verdopplung bis 1 h), global 20 Fehlversuche in 15 min → 5 min Sperre. Logins laufen nacheinander, eine Fehlantwort kommt frühestens nach 1 s. Der Vergleich erfolgt in konstanter Zeit.
 - **Sessions und Formulare:**
   - Session-ID mit 32 Byte Zufall, Cookie `__Host-` mit `HttpOnly; Secure; SameSite=Strict`, 15 min Leerlauf, 8 h absolut.
