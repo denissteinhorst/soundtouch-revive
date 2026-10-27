@@ -35,7 +35,8 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 ## Bedienung der Weboberfläche
 - **Sender:** Für jede Taste Name (Display, max. 32 Zeichen) und Stream-URL (http/https, MP3/AAC) eintragen und auf **Speichern** klicken. Die Belegung wirkt sofort an Gerät und Fernbedienung. **Testen** prüft eine URL vom Gerät aus (Format, Bitrate, TLS, Weiterleitungen), ohne zu speichern.
 - **WLAN:** **WLANs suchen** listet die Netze in Reichweite (2,4 GHz). Netz wählen, Passwort eingeben, **Verbinden & testen** klicken. Der Test dauert etwa 1 Minute. Weil die Firmware bei gestecktem LAN keine Profile speichert, wird LAN dabei kurz abgeschaltet. Die Seite lädt sich danach selbst neu. Nur bei Erfolg wird das WLAN gespeichert. **LAN hat immer Vorrang**: Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN.
-- **Abmelden** beendet die Sitzung. Nach 15 Minuten ohne Aktivität ist man automatisch abgemeldet.
+- **Sitzung:** Die Anmeldung gilt für den Browser-Tab, in dem man sich angemeldet hat. Neuladen (F5) und Navigieren behalten sie; wird der Tab bzw. das Fenster geschlossen, ist man abgemeldet (ein neuer Tab verlangt eine neue Anmeldung). Solange der Tab offen ist, hält ein Lebenszeichen die Sitzung (höchstens 8 h). **Abmelden** beendet sie sofort.
+- Alle Formulare antworten mit Post/Redirect/Get: F5 schickt nichts erneut ab. Browser bieten nicht an, Passwörter zu speichern (Ziffernfelder bzw. maskiertes Textfeld statt `type=password`).
 
 ## Anmeldung: Sitzungspasswort
 - Bei **jedem Start** erzeugt das Gerät ein neues Zufallspasswort aus 8 Ziffern (`NNNN-NNNN`, Nullen mit Schrägstrich) und zeigt es 30 s lang im Display an, zusammen mit der Adresse der Weboberfläche. Es gilt bis zum nächsten Neustart. Es gibt keine dauerhaften Passwörter.

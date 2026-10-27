@@ -1,4 +1,6 @@
-// Package web ist die HTTPS-Oberfläche (läuft als nobody). Kein JavaScript, deutsche Texte.
+// Package web ist die HTTPS-Oberfläche (läuft als nobody), deutsche Texte. Alles funktioniert ohne
+// JavaScript; static/app.js ergänzt nur Komfort (Hinweise, Sitzung pro Tab, Lebenszeichen).
+// Jedes Formular antwortet mit Post/Redirect/Get, F5 schickt also nie ein Formular erneut ab.
 // Schreibende Aktionen gehen über die interne API von strev core (Loopback, Token).
 package web
 
@@ -33,6 +35,7 @@ var assets embed.FS
 const (
 	cookieSID = "__Host-strev_sid"
 	cookiePre = "__Host-strev_pre"
+	cookieMsg = "__Host-strev_msg" // Login-Fehler für die nächste Login-Seite (Post/Redirect/Get)
 )
 
 // Server ist die Weboberfläche.
@@ -55,7 +58,8 @@ type Server struct {
 // New erzeugt den Server.
 func New(authPath, coreURL, tokenPath, version string) (*Server, error) {
 	t, err := template.New("").Funcs(template.FuncMap{
-		"inc": func(i int) int { return i + 1 },
+		"inc":      func(i int) int { return i + 1 },
+		"secLabel": secLabel,
 	}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -65,6 +69,15 @@ func New(authPath, coreURL, tokenPath, version string) (*Server, error) {
 		Sessions: auth.NewSessions(), Limiter: auth.NewLimiter(), tmpl: t,
 		client: &http.Client{Timeout: 100 * time.Second},
 	}, nil
+}
+
+// secLabel ist die Anzeige eines Sicherheitstyps der Bose-Firmware.
+func secLabel(t string) string {
+	if l, ok := map[string]string{"wpa_or_wpa2": "WPA/WPA2", "wpa2aes": "WPA2 (AES)", "wpaaes": "WPA (AES)",
+		"wpa2tkip": "WPA2 (TKIP)", "wpatkip": "WPA (TKIP)", "wep": "WEP", "none": "offen"}[t]; ok {
+		return l
+	}
+	return t
 }
 
 // Handler mit Sicherheits-Headern.
@@ -78,13 +91,21 @@ func (s *Server) Handler() http.Handler {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 		}
 	})
+	// Lebenszeichen der offenen Seite (app.js): hält die Sitzung, solange der Tab offen ist.
+	m.HandleFunc("GET /ping", func(w http.ResponseWriter, r *http.Request) {
+		if s.session(r) == nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	m.HandleFunc("GET /login", s.loginPage)
 	m.HandleFunc("POST /login", s.login)
 	m.HandleFunc("POST /logout", s.require(s.logout))
-	m.HandleFunc("GET /presets", s.require(s.presetsPage))
+	m.HandleFunc("GET /presets", s.require(s.page))
 	m.HandleFunc("POST /presets", s.require(s.presetsSave))
 	m.HandleFunc("POST /presets/test", s.require(s.presetsTest))
-	m.HandleFunc("GET /wlan", s.require(s.wlanPage))
+	m.HandleFunc("GET /wlan", s.require(s.page))
 	m.HandleFunc("POST /wlan/scan", s.require(s.wlanScan))
 	m.HandleFunc("POST /wlan/connect", s.require(s.wlanConnect))
 	return headers(m)
@@ -93,7 +114,7 @@ func (s *Server) Handler() http.Handler {
 func headers(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
-		hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		hd.Set("X-Frame-Options", "DENY")
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "same-origin") // nicht no-referrer: sonst senden Browser bei Formularen "Origin: null"
@@ -157,7 +178,7 @@ func setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 func (s *Server) render(w http.ResponseWriter, name string, data map[string]any) {
 	data["Version"] = s.Version
 	if _, ok := data["Title"]; !ok {
-		data["Title"] = map[string]string{"login.html": "Anmelden", "presets.html": "Sender", "wlan.html": "Netzwerk"}[name]
+		data["Title"] = map[string]string{"login.html": "Anmelden", "index.html": "Einstellungen"}[name]
 	}
 	var buf bytes.Buffer
 	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
@@ -176,7 +197,34 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/presets", http.StatusSeeOther)
 		return
 	}
-	s.renderLogin(w, r, "")
+	msg := ""
+	if c, err := r.Cookie(cookieMsg); err == nil {
+		msg = loginMessage(c.Value)
+		setCookie(w, cookieMsg, "", -1)
+	}
+	s.renderLogin(w, r, msg)
+}
+
+// loginFailed leitet mit einem Fehlercode zurück zur Login-Seite (F5 sendet das Passwort nicht erneut).
+func loginFailed(w http.ResponseWriter, r *http.Request, code string) {
+	setCookie(w, cookieMsg, code, 60)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func loginMessage(code string) string {
+	switch {
+	case code == "falsch":
+		return "Passwort falsch."
+	case code == "abgelaufen":
+		return "Formular abgelaufen. Bitte erneut versuchen."
+	case code == "ungueltig":
+		return "Ungültige Anfrage."
+	case strings.HasPrefix(code, "gesperrt-"):
+		if n, err := strconv.Atoi(code[len("gesperrt-"):]); err == nil && n > 0 && n <= 60 {
+			return fmt.Sprintf("Zu viele Fehlversuche. Bitte in %d Minuten erneut versuchen.", n)
+		}
+	}
+	return ""
 }
 
 // renderLogin verwendet ein vorhandenes Pre-Session-Cookie weiter (mehrere Tabs, Zurück-Taste,
@@ -196,20 +244,18 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, msg string)
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if err := r.ParseForm(); err != nil {
-		s.renderLogin(w, r, "Ungültige Anfrage.")
+		loginFailed(w, r, "ungueltig")
 		return
 	}
 	pre, err := r.Cookie(cookiePre)
 	if err != nil || !auth.TokenEqual(pre.Value, r.PostForm.Get("csrf")) {
 		log.Printf("login abgelehnt (Formular-Token): %s, Cookie vorhanden: %v", ip, err == nil)
-		w.WriteHeader(http.StatusForbidden)
-		s.renderLogin(w, r, "Formular abgelaufen. Bitte erneut versuchen.")
+		loginFailed(w, r, "abgelaufen")
 		return
 	}
 	if blocked, d := s.Limiter.Blocked(ip); blocked {
 		log.Printf("login gesperrt: %s", ip)
-		w.WriteHeader(http.StatusTooManyRequests)
-		s.renderLogin(w, r, fmt.Sprintf("Zu viele Fehlversuche. Bitte in %d Minuten erneut versuchen.", int(d.Minutes())+1))
+		loginFailed(w, r, "gesperrt-"+strconv.Itoa(int(d.Minutes())+1))
 		return
 	}
 	pw := loginPassword(r)
@@ -229,8 +275,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(d)
 		}
 		log.Printf("login fehlgeschlagen: %s", ip)
-		w.WriteHeader(http.StatusUnauthorized)
-		s.renderLogin(w, r, "Passwort falsch.")
+		loginFailed(w, r, "falsch")
 		return
 	}
 	s.Limiter.Success(ip)
@@ -306,14 +351,74 @@ func (s *Server) core(ctx context.Context, method, path string, in, out any) (in
 	return resp.StatusCode, nil
 }
 
+// --- Seite ---
+
+// pageState hinterlegt ein POST für die nächste Seite (Post/Redirect/Get): Meldung, nicht
+// gespeicherte Eingaben, Testergebnis. Nach dem Anzeigen ist er weg, F5 zeigt den gespeicherten Stand.
+type pageState struct {
+	Notice  notice
+	Rows    *[config.Slots]row
+	WLAN    *wlanForm
+	Refresh int // automatisches Neuladen der Seite (Sekunden)
+}
+
+// notice ist die Meldung im Hinweisfenster (unten rechts).
+type notice struct {
+	Kicker, Title string
+	Info, Error   string
+	Test          *proxy.Result
+}
+
+// wlanForm sind die WLAN-Eingaben ohne Passwort (das wird nie zurück in die Seite geschrieben).
+type wlanForm struct{ SSID, Manual, Security string }
+
+// done hinterlegt den Zustand und leitet auf die Seite (mit Abschnitt) um.
+func (s *Server) done(w http.ResponseWriter, r *http.Request, ss *auth.Session, st *pageState, target string) {
+	s.Sessions.SetStash(ss.ID, st)
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Server) page(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
+	st, _ := s.Sessions.PopStash(ss.ID).(*pageState)
+	if st == nil {
+		st = &pageState{}
+	}
+	data := s.wlanData(r, st)
+	data["CSRF"], data["Page"] = ss.CSRF, strings.TrimPrefix(r.URL.Path, "/")
+	saved, err := s.loadRows(r)
+	if err != nil {
+		data["LoadError"] = "Die Belegung konnte nicht geladen werden (" + err.Error() + ")."
+	}
+	rows := saved
+	if st.Rows != nil {
+		rows = *st.Rows
+	}
+	for i := range rows {
+		rows[i].SavedName, rows[i].SavedURL = saved[i].Name, saved[i].URL
+	}
+	data["Rows"] = rows
+	if st.Notice.Info != "" || st.Notice.Error != "" || st.Notice.Test != nil {
+		data["Notice"] = st.Notice
+	}
+	if st.Refresh > 0 {
+		data["Refresh"] = st.Refresh
+	}
+	s.render(w, "index.html", data)
+}
+
 // --- Presets ---
 
 type row struct {
-	Name, URL       string
-	NameErr, URLErr string
-	Sync            string
-	Test            *proxy.Result
+	Name, URL           string
+	SavedName, SavedURL string // gespeicherter Stand (Anzeige „nicht gespeichert“)
+	NameErr, URLErr     string
+	Sync                string // Ergebnis der Übertragung auf das Gerät nach dem Speichern
+	SyncErr             bool
+	Test                *proxy.Result
 }
+
+// Dirty: Eingaben weichen vom gespeicherten Stand ab.
+func (x row) Dirty() bool { return x.Name != x.SavedName || x.URL != x.SavedURL }
 
 func (s *Server) loadRows(r *http.Request) ([config.Slots]row, error) {
 	var rows [config.Slots]row
@@ -336,23 +441,16 @@ func formRows(r *http.Request) [config.Slots]row {
 	return rows
 }
 
-func (s *Server) presetsPage(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
-	rows, err := s.loadRows(r)
-	info, msg := s.Sessions.PopFlash(ss.ID)
-	if err != nil {
-		msg = "Die Belegung konnte nicht geladen werden (" + err.Error() + ")."
-	}
-	s.render(w, "presets.html", map[string]any{"CSRF": ss.CSRF, "Rows": rows, "Error": msg, "Info": info, "Page": "presets"})
-}
+const invalidMsg = "Nicht gespeichert: Bitte die markierten Felder korrigieren."
 
 func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
 	rows := formRows(r)
+	st := &pageState{Rows: &rows, Notice: notice{Kicker: "Sender", Title: "Tasten 1–6"}}
 	var c config.Config
 	c.Version = 1
 	for i, x := range rows {
 		c.Presets[i] = config.Preset{Name: x.Name, URL: x.URL}
 	}
-	data := map[string]any{"CSRF": ss.CSRF, "Page": "presets"}
 	if errs := c.Validate(); len(errs) > 0 {
 		for _, e := range errs {
 			if e.Field == "name" {
@@ -361,9 +459,8 @@ func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Se
 				rows[e.Slot-1].URLErr = e.Err.Error()
 			}
 		}
-		data["Rows"], data["Error"] = rows, "Nicht gespeichert: Bitte die markierten Felder korrigieren."
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		s.render(w, "presets.html", data)
+		st.Notice.Error = invalidMsg
+		s.done(w, r, ss, st, "/presets#sender")
 		return
 	}
 	var res struct {
@@ -382,96 +479,106 @@ func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Se
 	code, err := s.core(r.Context(), http.MethodPut, "/internal/presets", c, &res)
 	switch {
 	case err != nil:
-		data["Error"] = "Speichern fehlgeschlagen: " + err.Error()
+		st.Notice.Error = "Speichern fehlgeschlagen: " + err.Error()
 	case code == http.StatusUnprocessableEntity:
 		for _, e := range res.Errors {
+			if e.Slot < 1 || e.Slot > config.Slots {
+				continue
+			}
 			if e.Field == "name" {
 				rows[e.Slot-1].NameErr = e.Message
 			} else {
 				rows[e.Slot-1].URLErr = e.Message
 			}
 		}
-		data["Error"] = "Nicht gespeichert: Bitte die markierten Felder korrigieren."
+		st.Notice.Error = invalidMsg
 	case code != http.StatusOK:
-		data["Error"] = "Speichern fehlgeschlagen."
+		st.Notice.Error = "Speichern fehlgeschlagen."
 	default:
 		for _, x := range res.Sync {
 			if x.Slot >= 1 && x.Slot <= config.Slots {
 				switch {
 				case x.Error != "":
-					rows[x.Slot-1].Sync = "Fehler beim Übertragen auf das Gerät."
+					rows[x.Slot-1].Sync, rows[x.Slot-1].SyncErr = "Übertragung fehlgeschlagen", true
 				case x.Changed:
-					rows[x.Slot-1].Sync = "Auf Taste " + strconv.Itoa(x.Slot) + " übertragen."
+					rows[x.Slot-1].Sync = "Auf Taste " + strconv.Itoa(x.Slot) + " übertragen"
 				}
 			}
 		}
 		if res.OK {
-			s.Sessions.SetFlash(ss.ID, "Gespeichert. Die Tasten sind sofort aktiv.", "")
-			http.Redirect(w, r, "/presets", http.StatusSeeOther)
-			return
+			st.Notice.Info = "Gespeichert. Die Tasten sind sofort aktiv."
+		} else {
+			st.Notice.Error = "Gespeichert, aber nicht alle Tasten konnten auf das Gerät übertragen werden."
 		}
-		data["Error"] = "Gespeichert, aber nicht alle Tasten konnten auf das Gerät übertragen werden."
 	}
-	data["Rows"] = rows
-	s.render(w, "presets.html", data)
+	s.done(w, r, ss, st, "/presets#sender")
 }
 
 func (s *Server) presetsTest(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
 	rows := formRows(r)
+	st := &pageState{Rows: &rows, Notice: notice{Kicker: "Stream-Test"}}
 	n, err := strconv.Atoi(r.PostForm.Get("test"))
-	data := map[string]any{"CSRF": ss.CSRF, "Page": "presets"}
 	if err != nil || n < 1 || n > config.Slots {
-		data["Error"] = "Ungültige Taste."
-	} else if verr := validate.URL(rows[n-1].URL); verr != nil {
-		rows[n-1].URLErr = verr.Error()
+		st.Notice.Error = "Ungültige Taste."
+		s.done(w, r, ss, st, "/presets#sender")
+		return
+	}
+	x := &rows[n-1]
+	st.Notice.Title = "Taste " + strconv.Itoa(n)
+	if x.Name != "" {
+		st.Notice.Title += " · " + x.Name
+	}
+	if verr := validate.URL(x.URL); verr != nil {
+		x.URLErr = verr.Error()
+		st.Notice.Error = "Nicht getestet: " + verr.Error()
 	} else {
 		var res proxy.Result
-		if _, err := s.core(r.Context(), http.MethodPost, "/internal/test", map[string]string{"url": rows[n-1].URL}, &res); err != nil {
+		if _, err := s.core(r.Context(), http.MethodPost, "/internal/test", map[string]string{"url": x.URL}, &res); err != nil {
 			res.Message = "Test fehlgeschlagen: " + err.Error()
 		}
-		rows[n-1].Test = &res
-		data["Info"] = "Test für Taste " + strconv.Itoa(n) + " ausgeführt (noch nicht gespeichert)."
+		x.Test, st.Notice.Test = &res, &res
+		st.Notice.Info = "Test ausgeführt (noch nicht gespeichert)."
 	}
-	data["Rows"] = rows
-	s.render(w, "presets.html", data)
+	s.done(w, r, ss, st, "/presets#taste-"+strconv.Itoa(n))
 }
 
 // --- WLAN ---
 
 type ifaceView struct {
 	Label, State, IP, SSID string
-	Active                 bool
+	Ethernet, Active       bool
 }
 
-func (s *Server) wlanData(r *http.Request, ss *auth.Session) map[string]any {
-	data := map[string]any{"CSRF": ss.CSRF, "Page": "wlan", "Securities": validate.SecurityTypes}
-	var st struct {
+func (s *Server) wlanData(r *http.Request, st *pageState) map[string]any {
+	data := map[string]any{"Securities": validate.SecurityTypes, "WLAN": st.WLAN}
+	var ns struct {
 		Interfaces []struct {
 			Type, Name, IP, SSID, State string
 		} `json:"interfaces"`
 		Profiles int    `json:"profiles"`
 		Error    string `json:"error"`
 	}
-	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/status", nil, &st); err == nil && st.Error == "" {
+	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/status", nil, &ns); err == nil && ns.Error == "" {
 		var views []ifaceView
-		for _, i := range st.Interfaces {
+		var active *ifaceView
+		for _, i := range ns.Interfaces {
 			if i.Name == "wlan1" {
 				continue
 			}
-			v := ifaceView{IP: i.IP, SSID: i.SSID}
-			switch i.Type {
-			case "ETHERNET_INTERFACE":
-				v.Label = "LAN"
-			default:
-				v.Label = "WLAN"
-			}
+			v := ifaceView{IP: i.IP, SSID: i.SSID, Ethernet: i.Type == "ETHERNET_INTERFACE"}
+			v.Label = map[bool]string{true: "LAN", false: "WLAN"}[v.Ethernet]
 			v.Active = strings.HasSuffix(i.State, "_CONNECTED")
 			v.State = map[bool]string{true: "verbunden", false: "nicht verbunden"}[v.Active]
 			views = append(views, v)
 		}
-		data["Interfaces"], data["Profiles"] = views, st.Profiles
+		for i := range views {
+			if views[i].Active && (active == nil || views[i].Ethernet) {
+				active = &views[i] // steckt ein Kabel, gilt LAN
+			}
+		}
+		data["Interfaces"], data["Profiles"], data["Active"] = views, ns.Profiles, active
 	} else {
-		data["Error"] = "Netzwerkstatus nicht verfügbar."
+		data["NetError"] = "Netzwerkstatus nicht verfügbar."
 	}
 	var wr struct {
 		Running, Done, OK bool
@@ -490,42 +597,32 @@ func (s *Server) wlanData(r *http.Request, ss *auth.Session) map[string]any {
 	return data
 }
 
-func (s *Server) wlanPage(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
-	data := s.wlanData(r, ss)
-	if info, e := s.Sessions.PopFlash(ss.ID); info != "" || e != "" {
-		data["Info"], data["Error"] = info, e
-	}
-	if n := s.Sessions.PopRefresh(ss.ID); n > 0 {
-		data["Refresh"] = n
-	}
-	s.render(w, "wlan.html", data)
-}
-
 func (s *Server) wlanScan(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
 	var res struct {
 		Networks []wifi.Network `json:"networks"`
 		Error    string         `json:"error"`
 	}
+	st := &pageState{Notice: notice{Kicker: "WLAN", Title: "WLAN-Suche"}}
 	_, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/scan", nil, &res)
-	if err == nil && res.Error == "" {
+	if err != nil || res.Error != "" {
+		st.Notice.Error = "Die WLAN-Suche ist fehlgeschlagen."
+	} else {
 		s.scanMu.Lock()
 		s.lastScan = res.Networks
 		s.scanMu.Unlock()
+		st.Notice.Info = fmt.Sprintf("%d WLAN(s) gefunden.", len(res.Networks))
 	}
-	if err != nil || res.Error != "" {
-		s.Sessions.SetFlash(ss.ID, "", "Die WLAN-Suche ist fehlgeschlagen.")
-	} else {
-		s.Sessions.SetFlash(ss.ID, fmt.Sprintf("%d WLAN(s) gefunden.", len(res.Networks)), "")
-	}
-	http.Redirect(w, r, "/wlan", http.StatusSeeOther)
+	s.done(w, r, ss, st, "/wlan#netzwerk")
 }
 
 func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
-	ssid := r.PostForm.Get("ssid")
-	if m := r.PostForm.Get("ssid_manual"); m != "" {
-		ssid = m
+	f := &wlanForm{SSID: r.PostForm.Get("ssid"), Manual: r.PostForm.Get("ssid_manual"), Security: r.PostForm.Get("security")}
+	ssid := f.SSID
+	if f.Manual != "" {
+		ssid = f.Manual
 	}
-	sec := r.PostForm.Get("security")
+	st := &pageState{Notice: notice{Kicker: "WLAN-Test", Title: ssid}}
+	sec := f.Security
 	if sec == "auto" {
 		sec = "wpa_or_wpa2"
 		s.scanMu.Lock()
@@ -537,18 +634,12 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		s.scanMu.Unlock()
 	}
 	pw := r.PostForm.Get("password") // WLAN-Passwort (nicht das Login-Passwort)
-	data := map[string]any{}
-	var verr error
 	for _, e := range []error{validate.SSID(ssid), validate.Security(sec), validate.WifiPassword(pw, sec)} {
-		if e != nil && verr == nil {
-			verr = e
+		if e != nil {
+			st.WLAN, st.Notice.Error = f, e.Error()
+			s.done(w, r, ss, st, "/wlan#wlan-neu")
+			return
 		}
-	}
-	if verr != nil {
-		data = s.wlanData(r, ss)
-		data["Error"] = verr.Error()
-		s.render(w, "wlan.html", data)
-		return
 	}
 	var res struct {
 		OK      bool   `json:"ok"`
@@ -558,12 +649,12 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 	_, err := s.core(r.Context(), http.MethodPost, "/internal/wifi/connect", map[string]string{"ssid": ssid, "password": pw, "security": sec}, &res)
 	switch {
 	case err != nil:
-		s.Sessions.SetFlash(ss.ID, "", "Test fehlgeschlagen: "+err.Error())
+		st.WLAN, st.Notice.Error = f, "Test fehlgeschlagen: "+err.Error()
 	case res.OK:
-		s.Sessions.SetFlash(ss.ID, res.Message, "")
-		s.Sessions.SetRefresh(ss.ID, 80) // nächste Seite lädt sich nach dem LAN-Ausfall selbst neu
+		st.Notice.Info = res.Message
+		st.Refresh = 80 // nächste Seite lädt sich nach dem LAN-Ausfall selbst neu
 	default:
-		s.Sessions.SetFlash(ss.ID, "", res.Message)
+		st.WLAN, st.Notice.Error = f, res.Message
 	}
-	http.Redirect(w, r, "/wlan", http.StatusSeeOther)
+	s.done(w, r, ss, st, "/wlan#netzwerk")
 }

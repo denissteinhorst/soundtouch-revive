@@ -4,31 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
-<title>SoundTouch – {{.Title}}</title>
+<title>{{.Title}} – SoundTouch Revive</title>
 <link rel="stylesheet" href="/static/style.css">
+{{if .Page}}<script src="/static/app.js"></script>{{end}}
 </head>
-<body>
-<header>
-  <span class="brand">SoundTouch</span>
-  {{if .Page}}
-  <nav>
-    <a href="/presets"{{if eq .Page "presets"}} aria-current="page"{{end}}>Sender</a>
-    <a href="/wlan"{{if eq .Page "wlan"}} aria-current="page"{{end}}>WLAN</a>
-    <form method="post" action="/logout" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="link">Abmelden</button>
-    </form>
-  </nav>
-  {{end}}
-</header>
-<main>
-{{if .Error}}<p class="msg err" role="alert">{{.Error}}</p>{{end}}
-{{if .Info}}<p class="msg ok" role="status">{{.Info}}</p>{{end}}
 {{end}}
 
-{{define "foot"}}
-</main>
-<footer>soundtouch-revive {{.Version}}</footer>
-</body>
-</html>
+{{define "testresult"}}
+<div class="test-result {{if .OK}}ok{{else}}bad{{end}}">
+  <div class="result-title"><span class="result-icon" aria-hidden="true">{{if .OK}}✓{{else}}!{{end}}</span><div><strong>{{.Message}}</strong>{{if .ContentType}}<small>{{.ContentType}}{{if .Bitrate}} · {{.Bitrate}} kbit/s{{end}}{{if .TLS}} · verschlüsselt{{end}}</small>{{end}}</div></div>
+  <dl>
+    {{if .ContentType}}<div><dt>Format</dt><dd>{{.ContentType}}{{if .Bitrate}}, {{.Bitrate}} kbit/s{{end}}</dd></div>{{end}}
+    {{if .IcyName}}<div><dt>Sender meldet</dt><dd>{{.IcyName}}</dd></div>{{end}}
+    {{if .TLS}}<div><dt>Verschlüsselung</dt><dd>{{.TLS}}</dd></div>{{end}}
+    <div><dt>Dauer</dt><dd>{{.Millis}} ms</dd></div>
+    {{if .Chain}}<div class="full"><dt>Weg</dt><dd>{{range .Chain}}<span class="hop"><span class="http-badge">{{.Status}}</span> {{.URL}}</span>{{end}}</dd></div>{{end}}
+  </dl>
+</div>
 {{end}}

@@ -115,6 +115,25 @@ func login(t *testing.T, h http.Handler, pw string) (*httptest.ResponseRecorder,
 	return w, cookie(w, cookieSID)
 }
 
+// loginMsgAfter folgt dem Redirect nach einem fehlgeschlagenen Login und liefert die angezeigte Meldung.
+func loginMsgAfter(h http.Handler, w *httptest.ResponseRecorder) string {
+	if w.Header().Get("Location") != "/login" {
+		return ""
+	}
+	var cs []*http.Cookie
+	if c := cookie(w, cookieMsg); c != nil {
+		cs = append(cs, c)
+	}
+	g := do(h, "GET", "/login", nil, cs, nil)
+	body := g.Body.String()
+	i := strings.Index(body, `<p class="form-message" role="alert">`)
+	if i < 0 {
+		return ""
+	}
+	rest := body[i+len(`<p class="form-message" role="alert">`):]
+	return rest[:strings.Index(rest, "</p>")]
+}
+
 func csrfOf(t *testing.T, h http.Handler, sid *http.Cookie) string {
 	w := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil)
 	body := w.Body.String()
@@ -158,8 +177,8 @@ func TestHeadersAndLoginCookie(t *testing.T) {
 func TestLoginFlowLockoutLogout(t *testing.T) {
 	s, _ := setup(t)
 	h := s.Handler()
-	// ohne CSRF
-	if w := do(h, "POST", "/login", url.Values{"password": {testPW}}, nil, nil); w.Code != 403 {
+	// ohne CSRF: zurück zur Login-Seite (Post/Redirect/Get), keine Sitzung
+	if w := do(h, "POST", "/login", url.Values{"password": {testPW}}, nil, nil); w.Code != 303 || cookie(w, cookieSID) != nil || loginMsgAfter(h, w) != "Formular abgelaufen. Bitte erneut versuchen." {
 		t.Errorf("Login ohne CSRF: %d", w.Code)
 	}
 	// richtiges Passwort
@@ -181,13 +200,13 @@ func TestLoginFlowLockoutLogout(t *testing.T) {
 	if g := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil); g.Code != 303 {
 		t.Errorf("Sitzung nach Logout noch gültig: %d", g.Code)
 	}
-	// falsches Passwort → nach 5 Versuchen gesperrt
+	// falsches Passwort → Redirect mit Meldung (F5 schickt nichts erneut), nach 5 Versuchen gesperrt
 	for i := 0; i < 5; i++ {
-		if w, _ := login(t, h, "1111-1111"); w.Code != 401 {
+		if w, sid := login(t, h, "1111-1111"); w.Code != 303 || sid != nil || loginMsgAfter(h, w) != "Passwort falsch." {
 			t.Fatalf("Fehlversuch %d: %d", i+1, w.Code)
 		}
 	}
-	if w, sid := login(t, h, testPW); w.Code != 429 || sid != nil {
+	if w, sid := login(t, h, testPW); w.Code != 303 || sid != nil || !strings.HasPrefix(loginMsgAfter(h, w), "Zu viele Fehlversuche.") {
 		t.Fatalf("nach 5 Fehlversuchen nicht gesperrt: %d", w.Code)
 	}
 }
@@ -244,10 +263,15 @@ func TestCSRFAndOriginAndMaliciousInput(t *testing.T) {
 			}
 			f.Set(field, p)
 			w := do(h, "POST", "/presets", f, []*http.Cookie{sid}, map[string]string{"Origin": "https://st.local"})
-			if w.Code != 422 {
+			if w.Code != 303 {
 				t.Errorf("%s=%q: Code %d", field, p, w.Code)
 			}
-			if strings.Contains(w.Body.String(), "<script>alert") || strings.Contains(w.Body.String(), "<svg onload") {
+			// die Folgeseite zeigt Fehler und Eingabe, escaped
+			g := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil)
+			if !strings.Contains(g.Body.String(), invalidMsg) || !strings.Contains(g.Body.String(), `aria-invalid="true"`) {
+				t.Errorf("%s=%q: Fehler nicht angezeigt", field, p)
+			}
+			if strings.Contains(g.Body.String(), "<script>alert") || strings.Contains(g.Body.String(), "<svg onload") {
 				t.Errorf("%s=%q: nicht escaped", field, p)
 			}
 		}
@@ -298,5 +322,71 @@ func TestLoginPasswordParsing(t *testing.T) {
 		if got := loginPassword(mk(url.Values{"password": {in}})); got != want {
 			t.Errorf("password=%q: %q, erwartet %q", in, got, want)
 		}
+	}
+}
+
+func TestPostRedirectGet(t *testing.T) {
+	s, fc := setup(t)
+	h := s.Handler()
+	_, sid := login(t, h, testPW)
+	tok := csrfOf(t, h, sid)
+	f := url.Values{"csrf": {tok}}
+	for i, p := range config.Defaults().Presets {
+		n := string(rune('1' + i))
+		f.Set("name"+n, p.Name)
+		f.Set("url"+n, p.URL)
+	}
+	f.Set("url2", "ftp://x")
+	w := do(h, "POST", "/presets", f, []*http.Cookie{sid}, nil)
+	if w.Code != 303 || w.Header().Get("Location") != "/presets#sender" {
+		t.Fatalf("ungültiges Speichern: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	g := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil)
+	if !strings.Contains(g.Body.String(), `value="ftp://x"`) || !strings.Contains(g.Body.String(), "Nicht gespeichert") {
+		t.Error("Eingabe/Fehler nach Redirect nicht angezeigt")
+	}
+	// Neuladen zeigt wieder den gespeicherten Stand, ohne erneut etwas abzuschicken
+	g = do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil)
+	if strings.Contains(g.Body.String(), `value="ftp://x"`) || strings.Contains(g.Body.String(), invalidMsg) || fc.puts.Load() != 0 {
+		t.Error("Zustand nach Neuladen nicht zurückgesetzt")
+	}
+	// gültig → Meldung genau einmal
+	f.Set("url2", config.Defaults().Presets[1].URL)
+	if w := do(h, "POST", "/presets", f, []*http.Cookie{sid}, nil); w.Code != 303 || fc.puts.Load() != 1 {
+		t.Fatalf("Speichern: %d", w.Code)
+	}
+	if g := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil); !strings.Contains(g.Body.String(), "Gespeichert. Die Tasten sind sofort aktiv.") {
+		t.Error("Erfolgsmeldung fehlt")
+	}
+	if g := do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil); strings.Contains(g.Body.String(), "Gespeichert. Die Tasten sind sofort aktiv.") {
+		t.Error("Erfolgsmeldung nach Neuladen noch da")
+	}
+	// WLAN-Eingabefehler: Redirect, Passwort wird nie in die Seite geschrieben
+	wf := url.Values{"csrf": {tok}, "ssid_manual": {"Netz"}, "security": {"wpa_or_wpa2"}, "password": {"kurz7"}}
+	if w := do(h, "POST", "/wlan/connect", wf, []*http.Cookie{sid}, nil); w.Code != 303 {
+		t.Fatalf("WLAN ungültig: %d", w.Code)
+	}
+	g = do(h, "GET", "/wlan", nil, []*http.Cookie{sid}, nil)
+	if !strings.Contains(g.Body.String(), `value="Netz"`) || strings.Contains(g.Body.String(), "kurz7") {
+		t.Error("WLAN-Eingaben nach Redirect falsch")
+	}
+	// kein Passwortfeld auf der Seite (Browser fragen sonst „Passwort speichern?“)
+	if strings.Contains(g.Body.String(), `type="password"`) {
+		t.Error("type=password auf der Seite")
+	}
+}
+
+func TestPing(t *testing.T) {
+	s, _ := setup(t)
+	h := s.Handler()
+	if w := do(h, "GET", "/ping", nil, nil, nil); w.Code != 401 {
+		t.Errorf("ping ohne Sitzung: %d", w.Code)
+	}
+	_, sid := login(t, h, testPW)
+	if w := do(h, "GET", "/ping", nil, []*http.Cookie{sid}, nil); w.Code != 204 {
+		t.Errorf("ping mit Sitzung: %d", w.Code)
+	}
+	if !strings.Contains(do(h, "GET", "/presets", nil, []*http.Cookie{sid}, nil).Header().Get("Content-Security-Policy"), "connect-src 'self'") {
+		t.Error("CSP ohne connect-src 'self' (Lebenszeichen blockiert)")
 	}
 }

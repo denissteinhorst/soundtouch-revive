@@ -40,7 +40,7 @@ check "/static/../templates nicht lesbar" "! curl -sk --path-as-is $U/static/../
 echo "== Login"
 curl -sk -c "$T/c" "$U/login" > "$T/l"
 CSRF=$(grep -o 'name="csrf" value="[^"]*"' "$T/l" | sed 's/.*value="//; s/"$//')
-check "Login ohne CSRF → 403" "[[ \$(curl -sk -b $T/c -o /dev/null -w '%{http_code}' --data-urlencode password=$PW $U/login) == 403 ]]"
+check "Login ohne CSRF → 303 ohne Sitzung" "[[ \$(curl -sk -b $T/c -c $T/c0 -o /dev/null -w '%{http_code}' --data-urlencode password=$PW $U/login) == 303 ]] && ! grep -q strev_sid $T/c0"
 curl -sk -c "$T/c" "$U/login" > "$T/l"; CSRF=$(grep -o 'name="csrf" value="[^"]*"' "$T/l" | sed 's/.*value="//; s/"$//')
 CODE=$(curl -sk -b "$T/c" -c "$T/c" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$CSRF" --data-urlencode "password=$PW" "$U/login")
 check "Login mit Passwort → 303" "[[ $CODE == 303 ]]"
@@ -74,7 +74,8 @@ while IFS= read -r payload; do
     # Als Name ist Text aus erlaubten Zeichen harmlos (escaped, nie als URL benutzt) und wird gespeichert
     if [[ $field == name3 ]] && LC_ALL=en_US.UTF-8 grep -qxE "[A-Za-z0-9ÄÖÜäöüß .,:!?&'()+/-]+" <<<"$payload" && [[ "$payload" != *"  "* ]]; then continue; fi
     c=$(post "$SC" "$field" "$payload" -H "Origin: $U")
-    if [[ $c == 422 ]] && ! grep -q '<script>alert\|<svg onload' "$T/r"; then ok "$field=$(printf %q "$payload" | cut -c1-40) → 422"; else bad "$field=$(printf %q "$payload" | cut -c1-40) → $c"; fi
+    curl -sk -b "$T/c" -o "$T/r" "$U/presets" # Post/Redirect/Get: Fehler stehen auf der Folgeseite
+    if [[ $c == 303 ]] && grep -q 'markierten Felder' "$T/r" && ! grep -q '<script>alert\|<svg onload' "$T/r"; then ok "$field=$(printf %q "$payload" | cut -c1-40) → abgelehnt"; else bad "$field=$(printf %q "$payload" | cut -c1-40) → $c"; fi
   done
 done <<'EOF'
 ; rm -rf /
@@ -95,7 +96,8 @@ HTTP://example.com/stream
 EOF
 for payload in $'Radio\r\nSet-Cookie: x=y' $'http://a.de/x\r\nX: y' "$(printf 'A%.0s' {1..600})"; do
   for field in name3 url3; do
-    c=$(post "$SC" "$field" "$payload" -H "Origin: $U"); check "$field=Sonderfall → 422" "[[ $c == 422 ]]"
+    c=$(post "$SC" "$field" "$payload" -H "Origin: $U"); curl -sk -b "$T/c" -o "$T/r" "$U/presets"
+    check "$field=Sonderfall → abgelehnt" "[[ $c == 303 ]] && grep -q 'markierten Felder' $T/r"
   done
 done
 AFTER=$(curl -s "http://$HOST:8090/presets" | md5)
@@ -111,12 +113,13 @@ if [[ "${1:-}" == "--lockout" ]]; then
   echo "== Sperre nach Fehlversuchen (dieser Rechner ist danach 5 min gesperrt)"
   for i in 1 2 3 4 5; do
     curl -sk -c "$T/c2" "$U/login" > "$T/l"; C2=$(grep -o 'name="csrf" value="[^"]*"' "$T/l" | sed 's/.*value="//; s/"$//')
-    c=$(curl -sk -b "$T/c2" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$C2" --data-urlencode "password=0000-000$i" "$U/login")
-    check "Fehlversuch $i → 401" "[[ $c == 401 ]]"
+    c=$(curl -sk -b "$T/c2" -c "$T/c2" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$C2" --data-urlencode "password=0000-000$i" "$U/login")
+    check "Fehlversuch $i → abgelehnt" "[[ $c == 303 ]] && curl -sk -b $T/c2 $U/login | grep -q 'Passwort falsch'"
   done
   curl -sk -c "$T/c2" "$U/login" > "$T/l"; C2=$(grep -o 'name="csrf" value="[^"]*"' "$T/l" | sed 's/.*value="//; s/"$//')
-  c=$(curl -sk -b "$T/c2" -o "$T/r" -w '%{http_code}' --data-urlencode "csrf=$C2" --data-urlencode "password=$PW" "$U/login")
-  check "6. Versuch mit RICHTIGEM Passwort → 429 gesperrt" "[[ $c == 429 ]] && grep -q 'Zu viele Fehlversuche' $T/r"
+  c=$(curl -sk -b "$T/c2" -c "$T/c2" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$C2" --data-urlencode "password=$PW" "$U/login")
+  curl -sk -b "$T/c2" -o "$T/r" "$U/login"
+  check "6. Versuch mit RICHTIGEM Passwort → gesperrt" "[[ $c == 303 ]] && ! grep -q strev_sid $T/c2 && grep -q 'Zu viele Fehlversuche' $T/r"
 fi
 
 echo "== Ergebnis: $pass bestanden, $fail fehlgeschlagen"

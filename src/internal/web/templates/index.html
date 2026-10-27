@@ -1,0 +1,180 @@
+{{template "head" .}}
+<body>
+<header class="topbar">
+  <a class="brand" href="#sender">SoundTouch Revive</a>
+  <div class="topbar-end">
+    <div class="device-chip">{{with .Active}}<span class="status-dot"></span><span>SoundTouch</span><small>{{.IP}}</small>{{else}}<span class="status-dot off"></span><span>SoundTouch</span><small>offline</small>{{end}}</div>
+    <form method="post" action="/logout" id="logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="secondary-button">Abmelden</button>
+    </form>
+  </div>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="page-title">
+    <div class="hero-copy">
+      <p class="eyebrow">Geräteeinstellungen</p>
+      <h1 id="page-title">Dein Klang. Deine Sender.</h1>
+      <p class="intro">Die sechs Sendertasten des SoundTouch belegen und die Netzwerkverbindung einrichten.</p>
+    </div>
+    <dl class="hero-facts" aria-label="Geräteübersicht">
+      <div><dt>Verbindung</dt><dd>{{with .Active}}<strong>{{.Label}} · {{.IP}}</strong><span>online</span>{{else}}<strong>unbekannt</strong><span class="off">offline</span>{{end}}</dd></div>
+      <div><dt>WLAN-Profile</dt><dd>{{if .NetError}}<strong>–</strong><span class="off">nicht verfügbar</span>{{else}}<strong>{{.Profiles}} gespeichert</strong><span>LAN hat Vorrang</span>{{end}}</dd></div>
+      <div><dt>Sitzung</dt><dd><strong>angemeldet</strong><span>bis dieser Tab geschlossen wird</span></dd></div>
+    </dl>
+  </section>
+
+  {{if .LoadError}}<p class="alert" role="alert">{{.LoadError}}</p>{{end}}
+
+  <nav class="section-nav" aria-label="Bereiche">
+    <a href="#sender"{{if ne .Page "wlan"}} class="active" aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17V7m5 13V4m6 13V7m5 13V4"/></svg>
+      Sender
+    </a>
+    <a href="#netzwerk"{{if eq .Page "wlan"}} class="active" aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01"/></svg>
+      Netzwerk
+    </a>
+  </nav>
+
+  <section id="sender" class="content-section" aria-labelledby="sender-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Tasten 1–6</p>
+        <h2 id="sender-title">Sender auf den Tasten</h2>
+      </div>
+      <p>Der Name erscheint im Display (max. 32 Zeichen), die Stream-URL ist die direkte Adresse des Senders (http/https, MP3 oder AAC). „Stream testen“ prüft Erreichbarkeit, Format und Verschlüsselung, ohne zu speichern.</p>
+    </div>
+
+    <form method="post" action="/presets" id="presets" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="profile-grid">
+        {{range $i, $r := .Rows}}{{$n := inc $i}}
+        <article class="profile-card" id="taste-{{$n}}">
+          <div class="card-top">
+            <span class="preset-number">{{$n}}</span>
+            {{if $r.SyncErr}}<span class="badge bad"><i></i>{{$r.Sync}}</span>
+            {{else if $r.Dirty}}<span class="badge pending"><i></i>Nicht gespeichert</span>
+            {{else if $r.Sync}}<span class="badge" title="{{$r.Sync}}"><i></i>Übertragen</span>
+            {{else}}<span class="badge"><i></i>Gespeichert</span>{{end}}
+          </div>
+          <label for="name{{$n}}">Sendername</label>
+          <input id="name{{$n}}" name="name{{$n}}" value="{{$r.Name}}" data-saved="{{$r.SavedName}}" maxlength="32" required placeholder="z. B. Lieblingssender"{{if $r.NameErr}} aria-invalid="true"{{end}}>
+          {{if $r.NameErr}}<p class="field-err">{{$r.NameErr}}</p>{{end}}
+          <label for="url{{$n}}">Stream-URL</label>
+          <input id="url{{$n}}" name="url{{$n}}" value="{{$r.URL}}" data-saved="{{$r.SavedURL}}" maxlength="512" required inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://…"{{if $r.URLErr}} aria-invalid="true"{{end}}>
+          {{if $r.URLErr}}<p class="field-err">{{$r.URLErr}}</p>{{end}}
+          <button type="submit" class="test-button" formaction="/presets/test" name="test" value="{{$n}}" formnovalidate><span class="play-icon" aria-hidden="true">▶</span>{{if $r.Test}}Erneut testen{{else}}Stream testen{{end}}</button>
+        </article>
+        {{end}}
+      </div>
+      <div class="save-bar" id="save-bar" role="status" aria-live="polite">
+        <p><span class="save-icon" aria-hidden="true">!</span><span><strong>Änderungen gelten erst nach dem Speichern.</strong><small>Neue Belegung mit „Sender speichern“ übernehmen.</small></span></p>
+        <button type="submit" class="primary-button">Sender speichern</button>
+      </div>
+    </form>
+    <p class="section-note">Nach dem Speichern sind die Tasten am Gerät und auf der Fernbedienung sofort aktiv. Langes Drücken einer Taste am Gerät speichert den gerade laufenden Sender auf dieser Taste; beim nächsten Neustart oder Speichern hier gilt wieder diese Belegung.</p>
+  </section>
+
+  <section id="netzwerk" class="content-section network-section" aria-labelledby="netzwerk-title">
+    <div class="section-heading">
+      <div><p class="eyebrow">Verbindung</p><h2 id="netzwerk-title">Netzwerk</h2></div>
+      <p>LAN hat Vorrang. Ohne Kabel verbindet sich das Gerät automatisch mit einem gespeicherten WLAN.</p>
+    </div>
+
+    <div class="network-layout">
+      <div class="network-main">
+        <article class="panel connection-panel">
+          <div class="panel-heading"><h3>Aktuelle Verbindung</h3>{{if .Active}}<span class="online-badge"><i></i>Online</span>{{else}}<span class="online-badge off"><i></i>Offline</span>{{end}}</div>
+          {{if .NetError}}<p class="alert" role="alert">{{.NetError}}</p>{{end}}
+          {{range .Interfaces}}
+          <div class="connection-card{{if not .Active}} inactive{{end}}">
+            <span class="connection-icon">{{if .Ethernet}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v5m10-5v5M5 9h14v3a7 7 0 0 1-14 0V9Zm7 10v2"/></svg>{{else}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.5a15 15 0 0 1 19 0M5.8 12a10 10 0 0 1 12.4 0M9.3 15.5a4.4 4.4 0 0 1 5.4 0M12 19h.01"/></svg>{{end}}</span>
+            <div><strong>{{.Label}}</strong><span>{{.State}}</span></div>
+            <dl><div><dt>IP-Adresse</dt><dd>{{or .IP "–"}}</dd></div>{{if not .Ethernet}}<div><dt>WLAN</dt><dd>{{or .SSID "–"}}</dd></div>{{end}}</dl>
+          </div>
+          {{end}}
+          {{if not .NetError}}<p class="muted-note">{{.Profiles}} WLAN-Profil(e) gespeichert · Steckt ein LAN-Kabel, wird immer LAN verwendet.</p>{{end}}
+        </article>
+
+        {{with .WifiResult}}
+        <article class="panel" id="wlan-test">
+          <div class="panel-heading"><h3>Letzter WLAN-Test</h3>{{if .Running}}<span class="online-badge pending"><i></i>läuft</span>{{else if .OK}}<span class="online-badge"><i></i>erfolgreich</span>{{else}}<span class="online-badge bad"><i></i>fehlgeschlagen</span>{{end}}</div>
+          {{if .Running}}
+          <div class="toast-loading"><span class="spinner" aria-hidden="true"></span><div><strong>Test für „{{.SSID}}“ läuft …</strong><small>Dauert etwa eine Minute. LAN ist dabei kurz getrennt – diese Seite lädt sich danach automatisch neu.</small></div></div>
+          {{else}}
+          <div class="test-result {{if .OK}}ok{{else}}bad{{end}}"><div class="result-title"><span class="result-icon" aria-hidden="true">{{if .OK}}✓{{else}}!{{end}}</span><div><strong>„{{.SSID}}“</strong><small>{{.Message}}</small></div></div></div>
+          {{end}}
+        </article>
+        {{end}}
+
+        <article class="panel wifi-panel" id="wlan-neu">
+          <div class="panel-heading">
+            <div><h3>WLAN hinzufügen</h3><p>Ein gefundenes WLAN auswählen oder den Namen manuell eingeben.</p></div>
+            <form method="post" action="/wlan/scan" id="wlan-scan">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <button class="secondary-button" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5M4 18v-5h5M18.5 10a7 7 0 0 0-12-3L4 11m16 2-2.5 4a7 7 0 0 1-12-3"/></svg>{{if .Networks}}Erneut suchen{{else}}WLANs suchen{{end}}</button>
+            </form>
+          </div>
+          <form method="post" action="/wlan/connect" id="wlan-connect" autocomplete="off">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            {{if .Networks}}
+            <fieldset class="wifi-list">
+              <legend>{{len .Networks}} WLAN(s) gefunden</legend>
+              {{$sel := ""}}{{with .WLAN}}{{$sel = .SSID}}{{end}}
+              {{range $i, $n := .Networks}}
+              <label class="wifi-option"><input type="radio" name="ssid" value="{{$n.SSID}}"{{if or (eq $n.SSID $sel) (and (eq $sel "") (eq $i 0))}} checked{{end}}><svg class="wifi-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.5a15 15 0 0 1 19 0M5.8 12a10 10 0 0 1 12.4 0M9.3 15.5a4.4 4.4 0 0 1 5.4 0"/><circle cx="12" cy="19" r="1.3"/></svg><span class="wifi-name"><strong>{{$n.SSID}}</strong><small>{{secLabel $n.Security}}</small></span><span class="signal">{{$n.Signal}} dBm</span></label>
+              {{end}}
+            </fieldset>
+            {{else}}
+            <p class="muted-note">Noch keine Suche ausgeführt.</p>
+            {{end}}
+
+            <div class="divider"><span>{{if .Networks}}oder manuell eingeben{{else}}WLAN manuell eingeben{{end}}</span></div>
+            <div class="form-grid">
+              <div class="field full-width"><label for="ssid_manual">WLAN-Name (SSID)</label><input id="ssid_manual" name="ssid_manual" maxlength="32" autocapitalize="off" spellcheck="false" placeholder="z. B. verstecktes WLAN"{{with .WLAN}} value="{{.Manual}}"{{end}}></div>
+              <div class="field"><label for="security">Sicherheit</label>
+                <select id="security" name="security">
+                  {{$sec := "auto"}}{{with .WLAN}}{{$sec = .Security}}{{end}}
+                  <option value="auto"{{if eq $sec "auto"}} selected{{end}}>Automatisch erkennen</option>
+                  {{range .Securities}}<option value="{{.}}"{{if eq $sec .}} selected{{end}}>{{secLabel .}}</option>{{end}}
+                </select>
+              </div>
+              <div class="field"><label for="wpw">WLAN-Passwort</label>
+                <div class="password-field">
+                  <input id="wpw" name="password" type="text" class="masked" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
+                  <button type="button" class="password-toggle" id="wpw-toggle" aria-controls="wpw" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Anzeigen</span></button>
+                </div>
+              </div>
+            </div>
+            <div class="connect-row"><button class="primary-button" type="submit">Verbinden &amp; testen</button><p>Der Test dauert etwa eine Minute und unterbricht eine laufende Wiedergabe.</p></div>
+            <details class="technical-note"><summary>Was passiert beim Test?</summary><p>Weil die Bose-Firmware bei gestecktem LAN-Kabel keine WLAN-Profile speichert, wird LAN für den Test kurz abgeschaltet. Die Oberfläche ist dann etwa eine Minute nicht erreichbar und lädt sich danach selbst neu. Nur bei Erfolg wird das WLAN gespeichert.</p></details>
+          </form>
+        </article>
+      </div>
+
+      <aside class="network-aside">
+        <article class="panel"><h3>Gespeicherte WLANs</h3><p class="saved-count">{{if .NetError}}–{{else}}{{.Profiles}}{{end}}</p><p class="aside-hint">Ohne LAN-Kabel verbindet sich das Gerät automatisch mit einem davon. Ein neues WLAN wird nur nach erfolgreichem Test gespeichert.</p></article>
+        <article class="panel tip"><span>i</span><div><h3>Gut zu wissen</h3><p>Die Senderbelegung bleibt beim Wechsel des Netzwerks unverändert. Das Gerät unterstützt nur WLANs im 2,4-GHz-Band.</p></div></article>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<aside class="stream-toast" id="toast" role="status" aria-live="polite" aria-atomic="true"{{if not .Notice}} hidden{{end}}>
+  <div class="toast-header">
+    <div><span class="toast-kicker">{{with .Notice}}{{.Kicker}}{{end}}</span><strong class="toast-title">{{with .Notice}}{{.Title}}{{end}}</strong></div>
+    <button class="toast-close" type="button" aria-label="Meldung schließen" hidden>×</button>
+  </div>
+  <div class="toast-content">
+    {{with .Notice}}
+    {{with .Test}}{{template "testresult" .}}{{end}}
+    {{if .Error}}<div class="test-result bad"><p>{{.Error}}</p></div>{{else if .Info}}<div class="test-result {{if .Test}}neutral{{else}}ok{{end}}"><p>{{.Info}}</p></div>{{end}}
+    {{end}}
+  </div>
+</aside>
+
+<footer><span>soundtouch-revive</span><span>{{.Version}}</span></footer>
+</body>
+</html>

@@ -64,14 +64,15 @@ Eingehend lässt die Bose-eigene Firewall nur das **eigene Subnetz** zu. IPv6 gi
 - **Brute-Force:** pro IP nach 5 Fehlversuchen 5 min Sperre (Verdopplung bis 1 h), global 20 Fehlversuche in 15 min → 5 min Sperre. Logins laufen nacheinander, eine Fehlantwort kommt frühestens nach 1 s. Der Vergleich erfolgt in konstanter Zeit.
 - **Sessions und Formulare:**
   - Session-ID mit 32 Byte Zufall, Cookie `__Host-` mit `HttpOnly; Secure; SameSite=Strict`, 15 min Leerlauf, 8 h absolut.
+  - Sitzung pro Tab: `login.js` markiert beim Anmelden den Tab im `sessionStorage` (übersteht Neuladen, endet mit dem Tab). Fehlt die Markierung, meldet `app.js` ab. Solange der Tab offen ist, hält `GET /ping` alle 2 min den Leerlauf-Timer frisch.
   - Logout löscht die Sitzung serverseitig.
   - CSRF-Token pro Sitzung und Pre-Session-Token für den Login, zusätzlich Prüfung des `Origin`.
-  - Post/Redirect/Get.
+  - Post/Redirect/Get für alle Formulare, auch Login-Fehler, Eingabefehler und Stream-Tests: Meldung, Eingaben und Testergebnis liegen bis zur nächsten Seite in der Sitzung (Login-Fehler als kurzes Cookie).
 - **Eingaben:**
   - Allowlist für Namen, strenger Parser für URLs (nur `http`/`https`, kein Userinfo, keine Steuerzeichen, max. 512).
   - Werte gelangen nie in eine Shell (`exec` mit Argumentliste, Passwörter über stdin).
   - XML/JSON/HTML entsteht nur über die Encoder der Standardbibliothek.
-- **Header:** CSP `default-src 'none'; style-src 'self'; …; frame-ancestors 'none'` (kein JavaScript), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, `no-store`.
+- **Header:** CSP `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; …; frame-ancestors 'none'` (nur eigene Skriptdateien, kein Inline-JS/-CSS; ohne JavaScript funktioniert alles), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, `no-store`.
 
 ## Display
 Ausführlich (Funktionsweise, Layout-Format, API, Sicherheitsregeln): [`DISPLAY.md`](DISPLAY.md).

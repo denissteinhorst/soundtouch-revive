@@ -14,8 +14,7 @@ type Session struct {
 	CSRF     string
 	Created  time.Time
 	LastSeen time.Time
-	flash    [2]string // Info, Fehler: Meldung für die nächste Seite (Post/Redirect/Get)
-	refresh  int       // automatisches Neuladen der nächsten Seite (Sekunden)
+	stash    any // Zustand für die nächste Seite (Post/Redirect/Get): Meldung, Eingaben, Testergebnis
 }
 
 // Sessions speichert Sitzungen nur im Speicher (nach einem Neustart neu anmelden).
@@ -78,45 +77,26 @@ func (s *Sessions) Get(id string) *Session {
 	return ss
 }
 
-// SetFlash merkt eine Meldung für die nächste angezeigte Seite vor.
-func (s *Sessions) SetFlash(id, info, errMsg string) {
+// SetStash merkt den Zustand für die nächste angezeigte Seite vor (ersetzt einen vorhandenen).
+func (s *Sessions) SetStash(id string, v any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ss, ok := s.m[id]; ok {
-		ss.flash = [2]string{info, errMsg}
+		ss.stash = v
 	}
 }
 
-// PopFlash liefert und löscht die vorgemerkte Meldung.
-func (s *Sessions) PopFlash(id string) (info, errMsg string) {
+// PopStash liefert und löscht den vorgemerkten Zustand (nil, wenn keiner da ist).
+func (s *Sessions) PopStash(id string) any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ss, ok := s.m[id]; ok {
-		info, errMsg = ss.flash[0], ss.flash[1]
-		ss.flash = [2]string{}
+	ss, ok := s.m[id]
+	if !ok {
+		return nil
 	}
-	return
-}
-
-// SetRefresh lässt die nächste Seite nach n Sekunden automatisch neu laden.
-func (s *Sessions) SetRefresh(id string, n int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ss, ok := s.m[id]; ok {
-		ss.refresh = n
-	}
-}
-
-// PopRefresh liefert und löscht den Wert.
-func (s *Sessions) PopRefresh(id string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ss, ok := s.m[id]; ok {
-		n := ss.refresh
-		ss.refresh = 0
-		return n
-	}
-	return 0
+	v := ss.stash
+	ss.stash = nil
+	return v
 }
 
 // Delete beendet eine Sitzung.
