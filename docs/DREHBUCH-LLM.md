@@ -214,9 +214,11 @@ Der Nutzer drückt am Gerät **1 bis 6** und auf der Fernbedienung **1 bis 6** u
 ### 8.4 WLAN (Nutzer)
 Voraussetzung: Das Ziel-WLAN funkt auf **2,4 GHz** mit WPA/WPA2. Beim iPhone-Hotspot „Kompatibilität maximieren“ einschalten und die Hotspot-Seite offen lassen.
 1. Seite **WLAN** → „WLANs suchen / aktualisieren“ → Netz wählen → Passwort eingeben → **Verbinden & testen**.
-2. Etwa 1 Minute warten, die Seite lädt sich selbst neu. Erwartet: „Verbindung erfolgreich getestet, das WLAN ist gespeichert“, die Zahl der Profile steigt.
+2. Das Wartefenster abwarten (etwa 1–2 Minuten), die Seite lädt sich selbst neu, sobald das Gerät wieder antwortet. Erwartet: „Verbindung erfolgreich getestet, das WLAN ist gespeichert“, das Netz steht unter „Gespeicherte WLANs“. Kein Browser-Dialog „Passwort speichern?“.
 3. LAN-Kabel ziehen und 30–60 s warten → das Gerät hängt im WLAN, Taste 4 spielt.
 4. LAN-Kabel wieder stecken → nach etwa 30 s ist wieder LAN aktiv (WLAN aus).
+5. Entfernen: bei einem Netz „Entfernen“ (nur vorgemerkt, kein Neustart), dann in der Leiste unten „Übernehmen & neu starten“ → das Gerät startet neu, danach neu anmelden, das Netz fehlt in der Liste.
+6. Ablauf jedes Tests: `ssh -F scripts/ssh_config soundtouch cat /mnt/nv/strev/wifitest.log`.
 
 Danach prüft der Assistent, ob Firewall und Mounts die Netzwechsel überstanden haben:
 ```
@@ -292,7 +294,7 @@ Nach 90 s ist `scripts/status.sh` wieder vollständig.
 | H | Login-Seite: „Noch kein Sitzungspasswort vorhanden“ oder Login scheitert | `scripts/install.sh` erneut ausführen (setzt die Rechte `750 root:nogroup` auf `data/`). Die Seite mit ⌘R neu laden. Den Grund zeigt `ssh … tail /var/volatile/strev/web.log` |
 | I | WLAN: „Keine IP-Adresse …“ oder Netz nicht in der Liste | Das Netz funkt nur auf 5 GHz oder mit WPA3. 2,4 GHz/WPA2 einschalten (iPhone: „Kompatibilität maximieren“, Hotspot-Seite offen lassen) |
 | J | WLAN: „Anmeldung fehlgeschlagen“ | Passwort bzw. Groß- und Kleinschreibung der SSID prüfen, den Test wiederholen |
-| K | Nach dem WLAN-Test über LAN nicht erreichbar | 60 s warten (`core` schaltet eth0 garantiert wieder ein, der Wächter nach ≤30 s ebenfalls). Sonst den Netzstecker 10 s ziehen |
+| K | Nach dem WLAN-Test über LAN nicht erreichbar (Radio läuft aber) | 60 s warten: `core` schaltet eth0 garantiert wieder ein und stellt die INPUT-Regel der Bose-Firewall wieder her (`strev-fw.sh input`), der Wächter prüft beides alle 30 s. Ursache steht in `/mnt/nv/strev/wifitest.log`. Sonst den Netzstecker 10 s ziehen |
 | L | Taste spielt nicht | `scripts/status.sh` und `ssh … tail -30 /var/volatile/strev/core.log`. Steht „stream …: Sender nicht erreichbar“, die URL in der Oberfläche mit **Testen** prüfen und ersetzen |
 | M | Gerät verhält sich nach einer Änderung falsch | Notschalter (8.8), dann `scripts/uninstall.sh` oder den Fehler beheben |
 | N | Boot-Schleife | Stick mit `strev_aus` stecken (der Wächter ab S97 greift, bevor BoseApp startet), sonst Factory Reset (Taste 1 + Lautstärke− beim Einstecken) |

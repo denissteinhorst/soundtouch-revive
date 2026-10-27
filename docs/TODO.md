@@ -22,12 +22,12 @@ Reihenfolge der Display-Arbeiten nach Vorgabe des Nutzers: **1. Boot-Bildschirm 
 | T2 | Bluetooth und AUX nach der Vollinstallation | offen (vorher ✅) |
 | T3 | Netzstecker ziehen mit Vollinstallation → alles startet wieder, Boot-Bildschirm erscheint | ✅ mehrfach im Rahmen der Display-Arbeiten |
 | T4 | Isolationsmitschnitt am Mac (`scripts/capture.sh`, braucht `sudo`) inkl. DNS-Anfragen | offen (Gerätemessung ✅: nur Sender + PTB, DROP-Zähler 0) |
-| T5 | WLAN über die Weboberfläche nach dem letzten Fix (WLAN-Passwortfeld war kurz falsch verdrahtet) | erneut prüfen |
+| T5 | WLAN über die Weboberfläche (Anlegen bei gestecktem LAN, Entfernen gesammelt mit Neustart) | ✅ 27.10.2026, siehe Testprotokoll |
 
 ## Endzustand
 | # | Aufgabe |
 |---|---|
-| E1 | Heim-WLAN in der Weboberfläche hinterlegen (das Hotspot-Profil „iPhone …“ ist gespeichert und lässt sich nicht einzeln löschen) oder das Gerät per Kabel an den Router hängen |
+| E1 | Heim-WLAN in der Weboberfläche hinterlegen (nicht mehr benötigte Profile lassen sich dort entfernen) oder das Gerät per Kabel an den Router hängen |
 | E2 | LAN-Kabel vom Mac trennen, macOS-Internetfreigabe ausschalten, `scripts/ssh_config` auf die neue IP setzen |
 | E3 | Wartungs-Stick abziehen (SSH und Telnet aus) und als Wartungs- bzw. Notschalter-Stick aufbewahren (`docs/USB-STICK.md`) |
 
@@ -36,4 +36,4 @@ Reihenfolge der Display-Arbeiten nach Vorgabe des Nutzers: **1. Boot-Bildschirm 
 |---|---|
 | R1 | Git-Historie ist bereinigt (Force-Push). GitHub kann alte Commit-IDs noch eine Weile ausliefern → bei Bedarf den GitHub-Support kontaktieren oder das Repo neu anlegen, bevor es öffentlich wird |
 | R2 | Drehbuch um einen Abschnitt „Display“ ergänzen (Boot-Bildschirm prüfen, `scripts/display.sh`), Verweis auf [`DISPLAY.md`](DISPLAY.md) |
-| R3 | Testprotokoll nach T1–T5 aktualisieren |
+| R3 | Testprotokoll nach T1, T2 und T4 aktualisieren (T5 ✅ eingetragen) |

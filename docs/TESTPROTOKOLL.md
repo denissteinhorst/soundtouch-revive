@@ -58,3 +58,16 @@ Legende: ✅ bestanden · 👤 vom Nutzer physisch bestätigt · 🤖 automatisc
 | Web-Login mit Sitzungspasswort (Ziffernfelder bzw. Feld `password`) | ✅ 🤖 (`303`), Unit-Tests für das Zusammensetzen der Felder |
 | SSH ohne Passwort nur mit Stick | ✅ 🤖 nach Neuinstallation |
 | Notschalter-Stick (`--notschalter`) als Rettungsweg | ✅ 👤 + 🤖 (Gerät im Originalzustand, SSH ohne Passwort, Datei per SSH entfernt) |
+
+## Nachtrag 27.10.2026: WLAN-Test und gespeicherte WLANs
+Anlass: Beim Anlegen eines Hotspot-Profils hing die Seite, danach lief Radio, die Oberfläche war aber erst nach einem harten Neustart wieder erreichbar. Ursache (per Protokoll bestätigt): Durch das schnelle Ab- und Einschalten von eth0 verpasste die Bose-Firewall (`/opt/Bose/Firewall` → `update_iptables`) eine Adressänderung, die INPUT-Regel `-s <Subnetz> -i eth0 -j ACCEPT` fehlte, neue Verbindungen aus dem LAN wurden verworfen.
+
+| Test | Ergebnis |
+|---|---|
+| Hotspot bei gestecktem LAN anlegen: Wartefenster sofort, Seite lädt sich nach dem Test selbst neu, Ergebnis sichtbar, Radio spielt danach | ✅ 👤 |
+| Protokoll `/mnt/nv/strev/wifitest.log`: „LAN wieder verbunden nach 24 s“, „INPUT-Regel für eth0 fehlte, update_iptables ausgeführt“ → Oberfläche danach erreichbar | ✅ 🤖 (Ursache bestätigt und automatisch behoben) |
+| Kein Browser-Dialog „Passwort speichern?“ beim WLAN-Test (Feld `wkey`, wird vor dem Absenden geleert) | ✅ 👤 |
+| Gespeicherte WLANs mit SSID in der Liste (nur SSID/Sicherheit aus `NetworkProfiles.xml`, keine Passwörter) | ✅ 👤 + 🤖 |
+| Entfernen eines Profils per Datei + Neustart: Profil weg, `wifiProfileCount` sinkt, übrige Profile unverändert | ✅ 🤖 |
+| Entfernen/Alle entfernen/Rückgängig nur vorgemerkt (kein Neustart), „Übernehmen & neu starten“ speichert geänderte Sender mit und startet einmal neu | ✅ 👤 |
+| Unit-Tests: `TestParseProfiles`, `TestRemoveProfile`, `TestWifiForget`, `TestWlanAsync` | ✅ 🤖 |

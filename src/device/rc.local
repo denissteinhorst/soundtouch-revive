@@ -1,0 +1,43 @@
+#!/bin/sh
+# soundtouch-revive – Autostart. Wird von /etc/init.d/shelby_local (S97) vor S99SoundTouch ausgeführt.
+#
+# Notschalter:
+#   1. Datei "strev_aus" auf den USB-Stick legen und den Stick einstecken (auch im laufenden Betrieb).
+#      Der Wächter unten bemerkt das binnen 5 s, legt /mnt/nv/strev_aus an und startet neu.
+#   2. Solange /mnt/nv/strev_aus existiert, wird beim Booten nichts aktiviert (Originalzustand).
+#   Reaktivieren: rm /mnt/nv/strev_aus /media/sda1/strev_aus; reboot
+# Der USB-Stick wird erst nach S97 erkannt (microbswitch), daher Marker in /mnt/nv statt Wartezeit beim Boot.
+
+log() {
+  logger -t strev "rc.local: $*"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') up=$(cut -d' ' -f1 /proc/uptime) rc.local: $*" >> /var/volatile/strev-rc.log
+}
+
+if [ -e /mnt/nv/strev_aus ]; then
+  rm -f /mnt/nv/OverrideSdkPrivateCfg.xml
+  log "Notschalter aktiv (/mnt/nv/strev_aus) - nichts gestartet"
+  exit 0
+fi
+
+# Wächter: Stick mit strev_aus → Marker setzen und neu starten
+(
+  while :; do
+    if [ -e /media/sda1/strev_aus ]; then
+      log "strev_aus auf USB-Stick gefunden - setze Notschalter und starte neu"
+      touch /mnt/nv/strev_aus
+      rm -f /mnt/nv/OverrideSdkPrivateCfg.xml
+      sync
+      reboot
+      exit 0
+    fi
+    sleep 5
+  done
+) </dev/null >/dev/null 2>&1 &
+
+if [ -x /mnt/nv/strev/bin/strev-boot.sh ]; then
+  log "normal, starte strev-boot.sh"
+  /mnt/nv/strev/bin/strev-boot.sh
+else
+  log "normal (strev-boot.sh fehlt)"
+fi
+exit 0

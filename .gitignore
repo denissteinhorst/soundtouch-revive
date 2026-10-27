@@ -1,4 +1,5 @@
 backup/
 .DS_Store
 *.local
+!src/device/rc.local
 build/

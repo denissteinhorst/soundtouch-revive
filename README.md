@@ -34,7 +34,8 @@ Voraussetzungen: Mac mit Go (`brew install go`), `nmap`, `mtools`, USB-Stick, LA
 
 ## Bedienung der Weboberfläche
 - **Sender:** Für jede Taste Name (Display, max. 32 Zeichen) und Stream-URL (http/https, MP3/AAC) eintragen und auf **Speichern** klicken. Die Belegung wirkt sofort an Gerät und Fernbedienung. **Testen** prüft eine URL vom Gerät aus (Format, Bitrate, TLS, Weiterleitungen), ohne zu speichern.
-- **WLAN:** **WLANs suchen** listet die Netze in Reichweite (2,4 GHz). Netz wählen, Passwort eingeben, **Verbinden & testen** klicken. Der Test dauert etwa 1 Minute. Weil die Firmware bei gestecktem LAN keine Profile speichert, wird LAN dabei kurz abgeschaltet. Die Seite lädt sich danach selbst neu. Nur bei Erfolg wird das WLAN gespeichert. **LAN hat immer Vorrang**: Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN.
+- **WLAN:** **WLANs suchen** listet die Netze in Reichweite (2,4 GHz). Netz wählen, Passwort eingeben, **Verbinden & testen** klicken. Der Test dauert etwa 1–2 Minuten. Weil die Firmware bei gestecktem LAN keine Profile speichert, wird LAN dabei abgeschaltet. Die Seite zeigt solange ein Wartefenster und lädt sich erst neu, wenn das Gerät wieder antwortet. Nur bei Erfolg wird das WLAN gespeichert. **LAN hat immer Vorrang**: Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN.
+- **Gespeicherte WLANs** stehen mit Namen in der Liste. **Entfernen** bzw. **Alle entfernen** merkt sie nur vor (rückgängig machbar). Übernommen wird gesammelt über die Leiste unten mit **Übernehmen & neu starten**. Geänderte Sender werden dabei mitgespeichert, danach startet das Gerät einmal neu.
 - **Sitzung:** Die Anmeldung gilt für den Browser-Tab, in dem man sich angemeldet hat. Neuladen (F5) und Navigieren behalten sie; wird der Tab bzw. das Fenster geschlossen, ist man abgemeldet (ein neuer Tab verlangt eine neue Anmeldung). Solange der Tab offen ist, hält ein Lebenszeichen die Sitzung (höchstens 8 h). **Abmelden** beendet sie sofort.
 - Alle Formulare antworten mit Post/Redirect/Get: F5 schickt nichts erneut ab. Browser bieten nicht an, Passwörter zu speichern (Ziffernfelder bzw. maskiertes Textfeld statt `type=password`).
 
@@ -66,7 +67,7 @@ Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](d
 - **Login dauert 1–5 s** (PBKDF2 auf einem 600-MHz-ARM, gewollt).
 - **Sitzungspasswort nur 30 s sichtbar:** verpasst → im Standby Lauter + Leiser gleichzeitig drücken.
 - **Display:** Eigene Bildschirme sind nur sichtbar, solange Bose das Panel nicht im Standby abschaltet. Während einer eigenen Anzeige braucht `core` etwa 8 % CPU.
-- **WLAN:** nur 2,4 GHz und WPA/WPA2. Beim Test ist das Gerät etwa 1 Minute nicht über LAN erreichbar, eine laufende Wiedergabe bricht ab. Gespeicherte WLAN-Profile lassen sich nicht einzeln löschen (Firmware), nur per Factory Reset.
+- **WLAN:** nur 2,4 GHz und WPA/WPA2. Beim Test ist das Gerät etwa 1 Minute nicht über LAN erreichbar, eine laufende Wiedergabe bricht ab. Zum Entfernen gespeicherter WLANs ist ein Neustart nötig (die Firmware liest die Profile nur beim Start).
 - **Streams:** kein HLS, keine reinen SHOUTcast-v1-Server.
 - **Langes Drücken** einer Preset-Taste speichert den laufenden Sender auf dieser Taste. Beim nächsten Neustart oder Speichern gilt wieder die Belegung aus der Weboberfläche.
 - **Spotify Connect und Alexa** sind wegen der Isolation aus.
