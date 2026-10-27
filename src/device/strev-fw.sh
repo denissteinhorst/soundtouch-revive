@@ -2,6 +2,7 @@
 # soundtouch-revive – Egress-Firewall.
 #   strev-fw.sh print   Regeln im iptables-restore-Format (wird in update_iptables eingefügt)
 #   strev-fw.sh apply   Regeln sofort setzen (OUTPUT wird neu aufgebaut, STREV_OUT bleibt bestehen)
+#   strev-fw.sh input   INPUT-Regeln der Bose-Firewall prüfen und bei Bedarf neu erzeugen lassen
 # Erlaubt sind nur: Loopback, Antworten auf bestehende Verbindungen, private Netze (Heimnetz,
 # DNS zum Router, mDNS/SSDP), NTP zur PTB und die von strev core freigegebenen Sender (STREV_OUT).
 # Alles andere – insbesondere jede Verbindung zu Bose – wird verworfen.
@@ -37,8 +38,20 @@ case "$1" in
   check)
     $IPT -S OUTPUT 2>/dev/null | grep -q -- "-j STREV_OUT" && $IPT -S OUTPUT | grep -q -- "-A OUTPUT -j DROP"
     ;;
+  input)
+    # Die Bose-Firewall erzeugt die INPUT-Regeln bei jeder IP-Änderung aus dem aktuellen Subnetz neu
+    # (/opt/Bose/Firewall → update_iptables). Verpasst sie eine Änderung (z. B. eth0 im WLAN-Test
+    # schnell aus und ein), fehlt die ACCEPT-Regel und das Heimnetz erreicht das Gerät nicht mehr.
+    for i in eth0 wlan0; do
+      ip -4 addr show dev $i 2>/dev/null | grep -q " inet " || continue
+      $IPT -S INPUT | grep -q -- "-i $i -j ACCEPT" && continue
+      /etc/init.d/Firewalls/update_iptables eth0 wlan0 >/dev/null 2>&1
+      echo "INPUT-Regel für $i fehlte, update_iptables ausgeführt"
+      exit 1
+    done
+    ;;
   *)
-    echo "Aufruf: $0 print|apply|check" >&2
+    echo "Aufruf: $0 print|apply|check|input" >&2
     exit 2
     ;;
 esac

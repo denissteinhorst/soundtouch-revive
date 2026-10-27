@@ -108,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /wlan", s.require(s.page))
 	m.HandleFunc("POST /wlan/scan", s.require(s.wlanScan))
 	m.HandleFunc("POST /wlan/connect", s.require(s.wlanConnect))
+	m.HandleFunc("GET /wlan/status", s.require(s.wlanStatus))
+	m.HandleFunc("POST /wlan/forget", s.require(s.wlanForget))
 	return headers(m)
 }
 
@@ -446,6 +448,7 @@ const invalidMsg = "Nicht gespeichert: Bitte die markierten Felder korrigieren."
 func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
 	rows := formRows(r)
 	st := &pageState{Rows: &rows, Notice: notice{Kicker: "Sender", Title: "Tasten 1–6"}}
+	restart := false
 	var c config.Config
 	c.Version = 1
 	for i, x := range rows {
@@ -460,7 +463,7 @@ func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Se
 			}
 		}
 		st.Notice.Error = invalidMsg
-		s.done(w, r, ss, st, "/presets#sender")
+		s.asyncDone(w, r, ss, st, false, "/presets#sender")
 		return
 	}
 	var res struct {
@@ -510,8 +513,25 @@ func (s *Server) presetsSave(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		} else {
 			st.Notice.Error = "Gespeichert, aber nicht alle Tasten konnten auf das Gerät übertragen werden."
 		}
+		if r.PostForm.Get("apply_network") == "1" {
+			// Sender sind gespeichert, jetzt die vorgemerkten Netzwerkänderungen (mit Neustart)
+			st.Notice.Kicker, st.Notice.Title = "Übernehmen", "Sender und Netzwerk"
+			var ar struct {
+				OK      bool   `json:"ok"`
+				Message string `json:"message"`
+			}
+			if _, err := s.core(r.Context(), http.MethodPost, "/internal/wifi/apply", nil, &ar); err != nil {
+				st.Notice.Info, st.Notice.Error = "", "Sender gespeichert, Netzwerkänderungen fehlgeschlagen: "+err.Error()
+			} else if !ar.OK {
+				st.Notice.Info, st.Notice.Error = "", "Sender gespeichert. "+ar.Message
+			} else {
+				st.Notice.Info, st.Notice.Error = "Sender gespeichert. "+ar.Message, ""
+				st.Refresh = 150 // ohne JavaScript: nach dem Neustart neu laden (führt zur Anmeldung)
+				restart = true
+			}
+		}
 	}
-	s.done(w, r, ss, st, "/presets#sender")
+	s.asyncDone(w, r, ss, st, restart, "/presets#sender")
 }
 
 func (s *Server) presetsTest(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
@@ -543,6 +563,12 @@ func (s *Server) presetsTest(w http.ResponseWriter, r *http.Request, ss *auth.Se
 }
 
 // --- WLAN ---
+
+// savedProfile ist ein gespeichertes WLAN; Pending: zum Entfernen vorgemerkt.
+type savedProfile struct {
+	wifi.Profile
+	Pending bool `json:"pending"`
+}
 
 type ifaceView struct {
 	Label, State, IP, SSID string
@@ -591,6 +617,22 @@ func (s *Server) wlanData(r *http.Request, st *pageState) map[string]any {
 			data["Refresh"] = 10
 		}
 	}
+	var pr struct {
+		Profiles []savedProfile `json:"profiles"`
+		Error    string         `json:"error"`
+	}
+	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/profiles", nil, &pr); err == nil && pr.Error == "" {
+		pending := 0
+		for _, p := range pr.Profiles {
+			if p.Pending {
+				pending++
+			}
+		}
+		data["SavedProfiles"], data["PendingForget"] = pr.Profiles, pending
+		data["AllPending"] = pending > 0 && pending == len(pr.Profiles)
+	} else {
+		data["ProfilesError"] = "Die Liste der gespeicherten WLANs ist nicht verfügbar."
+	}
 	s.scanMu.Lock()
 	data["Networks"] = s.lastScan
 	s.scanMu.Unlock()
@@ -633,11 +675,13 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		}
 		s.scanMu.Unlock()
 	}
-	pw := r.PostForm.Get("password") // WLAN-Passwort (nicht das Login-Passwort)
+	// WLAN-Schlüssel (nicht das Login-Passwort); Feldname bewusst nicht "password", sonst bieten
+	// Browser an, ihn als Anmeldedaten zu speichern
+	pw := r.PostForm.Get("wkey")
 	for _, e := range []error{validate.SSID(ssid), validate.Security(sec), validate.WifiPassword(pw, sec)} {
 		if e != nil {
 			st.WLAN, st.Notice.Error = f, e.Error()
-			s.done(w, r, ss, st, "/wlan#wlan-neu")
+			s.asyncDone(w, r, ss, st, false, "/wlan#wlan-neu")
 			return
 		}
 	}
@@ -652,9 +696,65 @@ func (s *Server) wlanConnect(w http.ResponseWriter, r *http.Request, ss *auth.Se
 		st.WLAN, st.Notice.Error = f, "Test fehlgeschlagen: "+err.Error()
 	case res.OK:
 		st.Notice.Info = res.Message
-		st.Refresh = 80 // nächste Seite lädt sich nach dem LAN-Ausfall selbst neu
+		// ohne JavaScript: nächste Seite lädt sich nach dem LAN-Ausfall selbst neu (mit Puffer)
+		st.Refresh = 150
 	default:
 		st.WLAN, st.Notice.Error = f, res.Message
 	}
-	s.done(w, r, ss, st, "/wlan#netzwerk")
+	s.asyncDone(w, r, ss, st, err == nil && res.OK, "/wlan#netzwerk")
+}
+
+// wlanDone antwortet app.js (X-Strev-Async) mit JSON statt mit einer Weiterleitung: app.js zeigt
+// selbst den Wartebildschirm und lädt erst neu, wenn das Gerät wieder antwortet (eine
+// Weiterleitung kann im LAN-Ausfall hängen bleiben). Der Zustand liegt in beiden Fällen bereit.
+func (s *Server) asyncDone(w http.ResponseWriter, r *http.Request, ss *auth.Session, st *pageState, started bool, target string) {
+	if r.Header.Get("X-Strev-Async") != "1" {
+		s.done(w, r, ss, st, target)
+		return
+	}
+	s.Sessions.SetStash(ss.ID, st)
+	writeJSONResp(w, map[string]any{"started": started, "location": target})
+}
+
+// wlanForget merkt WLANs zum Entfernen vor (ssid oder all=1, undo=1 hebt auf). Übernommen wird
+// gesammelt über die Leiste unten („Übernehmen & neu starten“, presetsSave mit apply_network).
+func (s *Server) wlanForget(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
+	ssid := r.PostForm.Get("ssid")
+	all, undo := r.PostForm.Get("all") == "1", r.PostForm.Get("undo") == "1"
+	title := ssid
+	if all {
+		title = "Alle gespeicherten WLANs"
+	}
+	st := &pageState{Notice: notice{Kicker: "WLAN entfernen", Title: title}}
+	var res struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+	}
+	_, err := s.core(r.Context(), http.MethodPost, "/internal/wifi/forget", map[string]any{"ssid": ssid, "all": all, "undo": undo}, &res)
+	switch {
+	case err != nil:
+		st.Notice.Error = "Vormerken fehlgeschlagen: " + err.Error()
+	case !res.OK:
+		st.Notice.Error = res.Message
+	case undo:
+		st.Notice.Info = "Vormerkung aufgehoben."
+	default:
+		st.Notice.Info = "Zum Entfernen vorgemerkt. Wirksam erst mit „Übernehmen & neu starten“ in der Leiste unten."
+	}
+	s.done(w, r, ss, st, "/wlan#wlan-gespeichert")
+}
+
+// wlanStatus meldet app.js, ob der WLAN-Test noch läuft (Abfrage nach dem LAN-Ausfall).
+func (s *Server) wlanStatus(w http.ResponseWriter, r *http.Request, ss *auth.Session) {
+	var wr struct{ Running bool }
+	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/result", nil, &wr); err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	writeJSONResp(w, map[string]any{"running": wr.Running})
+}
+
+func writeJSONResp(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
 }

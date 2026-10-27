@@ -6,9 +6,11 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"soundtouch-revive/internal/bmx"
 	"soundtouch-revive/internal/bose"
@@ -130,5 +132,63 @@ func TestLocationRoundTrip(t *testing.T) {
 		if err != nil || st.StreamURL != p.URL || st.Name != p.Name {
 			t.Errorf("%s: %v %+v", p.Name, err, st)
 		}
+	}
+}
+
+func TestWifiForget(t *testing.T) {
+	s := newServer(t)
+	dir := t.TempDir()
+	s.BaseDir = dir
+	s.ProfilesPath = filepath.Join(dir, "NetworkProfiles.xml")
+	orig := "<WiFiProfiles>\n    <profile SSID=\"A\" priority=\"0\" security=\"wpa_or_wpa2\" passphrase=\"enc\" />\n    <profile SSID=\"B\" priority=\"1\" security=\"none\" passphrase=\"\" />\n    <profile SSID=\"C\" priority=\"0\" security=\"none\" passphrase=\"\" />\n</WiFiProfiles>\n"
+	os.WriteFile(s.ProfilesPath, []byte(orig), 0o644)
+	rebooted := make(chan struct{}, 1)
+	s.Reboot = func() { rebooted <- struct{}{} }
+	h := s.Handler()
+	call := func(method, path, body string) map[string]any {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Strev-Token", "geheim")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var res map[string]any
+		json.Unmarshal(w.Body.Bytes(), &res)
+		return res
+	}
+	if res := call("POST", "/internal/wifi/apply", ""); res["ok"] != false {
+		t.Fatalf("apply ohne Vormerkung: %v", res)
+	}
+	if res := call("POST", "/internal/wifi/forget", `{"ssid":"Fehlt"}`); res["ok"] != false {
+		t.Fatalf("unbekannte SSID: %v", res)
+	}
+	// alle vormerken, B wieder aufheben → nur Vormerkung, Datei unverändert, kein Neustart
+	call("POST", "/internal/wifi/forget", `{"all":true}`)
+	if res := call("POST", "/internal/wifi/forget", `{"ssid":"B","undo":true}`); res["ok"] != true || res["pending"] != 2.0 {
+		t.Fatalf("vormerken: %v", res)
+	}
+	if b, _ := os.ReadFile(s.ProfilesPath); string(b) != orig {
+		t.Fatal("Datei vor dem Übernehmen geändert")
+	}
+	pr := call("GET", "/internal/wifi/profiles", "")
+	if ps := pr["profiles"].([]any); ps[0].(map[string]any)["ssid"] != "B" || ps[0].(map[string]any)["pending"] != false || ps[1].(map[string]any)["pending"] != true {
+		t.Errorf("profiles: %v", pr)
+	}
+	if res := call("POST", "/internal/wifi/apply", ""); res["ok"] != true || res["removed"] != 2.0 {
+		t.Fatalf("apply: %v", res)
+	}
+	select {
+	case <-rebooted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("kein Neustart")
+	}
+	b, _ := os.ReadFile(s.ProfilesPath)
+	if strings.Contains(string(b), `SSID="A"`) || strings.Contains(string(b), `SSID="C"`) || !strings.Contains(string(b), `SSID="B"`) {
+		t.Errorf("Datei: %s", b)
+	}
+	baks, _ := filepath.Glob(filepath.Join(dir, "backup", "NetworkProfiles-*.xml"))
+	if len(baks) != 1 {
+		t.Fatalf("Sicherung: %v", baks)
+	}
+	if bb, _ := os.ReadFile(baks[0]); string(bb) != orig {
+		t.Error("Sicherung weicht ab")
 	}
 }

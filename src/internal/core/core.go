@@ -4,10 +4,12 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,8 +39,12 @@ type Server struct {
 	Bose       *bose.Client
 	Proxy      *proxy.Proxy
 	WiFi       *wifi.Scanner
-	Display    *display.Overlay // nil, wenn kein Framebuffer vorhanden ist
-	Fonts      *display.Fonts
+	// ProfilesPath: Profildatei der Firmware (leer = wifi.ProfilesPath)
+	ProfilesPath string
+	// Reboot startet das Gerät neu (nil = /sbin/reboot); Tests ersetzen es.
+	Reboot  func()
+	Display *display.Overlay // nil, wenn kein Framebuffer vorhanden ist
+	Fonts   *display.Fonts
 	// DisableClock: Bose-Uhr während Szenen abschalten (Standard aus: auch ohne Uhr zeichnet Bose alle 2–3 s neu)
 	DisableClock bool
 
@@ -46,6 +53,10 @@ type Server struct {
 
 	syncMu sync.Mutex
 	wifiMu sync.Mutex
+	wlogMu sync.Mutex
+
+	forgetMu sync.Mutex
+	forget   map[string]bool // zum Entfernen vorgemerkte SSIDs
 
 	resMu      sync.Mutex
 	wifiResult WifiResult
@@ -131,6 +142,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /internal/wifi/connect", s.auth(s.wifiConnect))
 	m.HandleFunc("GET /internal/wifi/status", s.auth(s.wifiStatus))
 	m.HandleFunc("GET /internal/wifi/result", s.auth(s.wifiResultGet))
+	m.HandleFunc("GET /internal/wifi/profiles", s.auth(s.wifiProfiles))
+	m.HandleFunc("POST /internal/wifi/forget", s.auth(s.wifiForget))
+	m.HandleFunc("POST /internal/wifi/apply", s.auth(s.wifiApply))
 	m.HandleFunc("POST /internal/session/renew", s.auth(s.sessionRenew))
 	s.DisplayRoutes(m)
 
@@ -384,7 +398,7 @@ func (s *Server) wifiConnect(w http.ResponseWriter, r *http.Request) {
 		s.runWifiTest(req.SSID, req.Password, req.Security)
 	}()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": true,
-		"message": "Der Test läuft (ca. 1 Minute). Währenddessen ist die Oberfläche über LAN nicht erreichbar, die Seite lädt sich danach selbst neu."})
+		"message": "Der Test läuft (ca. 1–2 Minuten). Währenddessen ist die Oberfläche über LAN nicht erreichbar, die Seite lädt sich danach selbst neu."})
 }
 
 func (s *Server) setWifiResult(r WifiResult) {
@@ -395,11 +409,13 @@ func (s *Server) setWifiResult(r WifiResult) {
 
 // runWifiTest legt das Profil an. Bei gestecktem LAN-Kabel speichert die Firmware keine Profile
 // (ADD_PROFILE_ETHERNET_PLUGGED_IN), daher wird eth0 für die Dauer des Tests per Software
-// abgeschaltet und danach garantiert wieder eingeschaltet.
+// abgeschaltet und danach garantiert wieder eingeschaltet. Das Ergebnis gilt erst als fertig,
+// wenn LAN wieder da ist, damit die Seite nach dem Neuladen den echten Zustand zeigt.
 func (s *Server) runWifiTest(ssid, password, security string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 	defer cancel()
-	time.Sleep(2 * time.Second) // Antwort an den Browser zuerst ausliefern
+	time.Sleep(5 * time.Second) // Antwort an den Browser zuerst ausliefern
+	s.wlog("Test gestartet (SSID-Länge %d, %s), vorher: %s", len(ssid), security, s.netSummary(ctx))
 	ethDown := false
 	if ifs, _, err := s.Bose.NetworkInfo(ctx); err == nil {
 		for _, i := range ifs {
@@ -408,21 +424,22 @@ func (s *Server) runWifiTest(ssid, password, security string) {
 			}
 		}
 	}
+	up := func() {}
 	if ethDown {
 		// NetManager schaltet eth0 nach ~2 s selbst wieder ein (Auto-Umschaltung), daher während
 		// des ganzen Tests im Abstand von 300 ms erneut abschalten; danach garantiert wieder ein.
 		_ = os.WriteFile(WifiTestMarker, []byte(time.Now().Format(time.RFC3339)), 0o644)
 		stop := make(chan struct{})
 		var once sync.Once
-		up := func() {
+		up = func() {
 			once.Do(func() {
 				close(stop)
 				time.Sleep(500 * time.Millisecond)
 				if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "up").CombinedOutput(); err != nil {
-					log.Printf("wifi: eth0 up: %v %s", err, out)
+					s.wlog("eth0 up: %v %s", err, out)
 				}
 				os.Remove(WifiTestMarker)
-				log.Printf("wifi: eth0 wieder eingeschaltet")
+				s.wlog("eth0 wieder eingeschaltet")
 			})
 		}
 		safety := time.AfterFunc(120*time.Second, up)
@@ -439,20 +456,26 @@ func (s *Server) runWifiTest(ssid, password, security string) {
 				}
 			}
 		}()
-		log.Printf("wifi: eth0 für den Test abgeschaltet")
+		s.wlog("eth0 für den Test abgeschaltet")
 		s.waitEthDisconnected(ctx)
 	}
-	log.Printf("wifi: teste Profil (SSID-Länge %d)", len(ssid))
 	err := s.Bose.AddWirelessProfile(ctx, ssid, password, security)
-	res := WifiResult{Done: true, SSID: ssid, Finished: time.Now()}
+	res := WifiResult{Done: true, SSID: ssid}
 	if err != nil {
-		log.Printf("wifi: fehlgeschlagen: %v", err)
+		s.wlog("fehlgeschlagen: %v", err)
 		res.Message = bose.WifiReason(err)
 	} else {
-		log.Printf("wifi: Profil gespeichert")
+		s.wlog("Profil gespeichert")
 		res.OK = true
 		res.Message = "Verbindung erfolgreich getestet, das WLAN ist gespeichert. Ohne LAN-Kabel verbindet sich das Gerät damit."
 	}
+	if ethDown {
+		up()
+		s.waitEthBack()
+	}
+	s.checkInputFirewall()
+	s.wlog("Test beendet, nachher: %s", s.netSummary(context.Background()))
+	res.Finished = time.Now()
 	s.setWifiResult(res)
 }
 
@@ -467,12 +490,110 @@ func (s *Server) waitEthDisconnected(ctx context.Context) {
 		for _, x := range ifs {
 			if x.Name == "eth0" && x.State != "NETWORK_ETHERNET_CONNECTED" {
 				time.Sleep(2 * time.Second)
-				log.Printf("wifi: Firmware meldet LAN getrennt nach %d s", i+1)
+				s.wlog("Firmware meldet LAN getrennt nach %d s", i+1)
 				return
 			}
 		}
 	}
-	log.Printf("wifi: Firmware meldet nach 20 s noch LAN")
+	s.wlog("Firmware meldet nach 20 s noch LAN")
+}
+
+// waitEthBack wartet, bis eth0 wieder eine IP hat und die Firmware LAN meldet (höchstens 90 s).
+// Klappt das nach 30 s nicht, wird eth0 einmal aus- und wieder eingeschaltet.
+func (s *Server) waitEthBack() {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	start := time.Now()
+	bounced := false
+	for ctx.Err() == nil {
+		time.Sleep(2 * time.Second)
+		if s.ethHasIP() {
+			if ifs, _, err := s.Bose.NetworkInfo(ctx); err == nil {
+				for _, x := range ifs {
+					if x.Name == "eth0" && x.State == "NETWORK_ETHERNET_CONNECTED" {
+						s.wlog("LAN wieder verbunden nach %d s", int(time.Since(start).Seconds()))
+						return
+					}
+				}
+			}
+		}
+		if !bounced && time.Since(start) > 30*time.Second {
+			bounced = true
+			s.wlog("LAN nach 30 s nicht zurück, eth0 wird neu eingeschaltet")
+			_ = exec.Command(s.ipBin(), "link", "set", "eth0", "down").Run()
+			time.Sleep(2 * time.Second)
+			if out, err := exec.Command(s.ipBin(), "link", "set", "eth0", "up").CombinedOutput(); err != nil {
+				s.wlog("eth0 up: %v %s", err, out)
+			}
+		}
+	}
+	s.wlog("LAN nach 90 s nicht zurück (Kabel gezogen?)")
+}
+
+func (s *Server) ethHasIP() bool {
+	out, _ := exec.Command(s.ipBin(), "-4", "addr", "show", "dev", "eth0").Output()
+	return bytes.Contains(out, []byte(" inet "))
+}
+
+// checkInputFirewall stellt die INPUT-Regeln der Bose-Firewall wieder her, falls sie nach dem
+// Umschalten fehlen (sonst ist die Oberfläche aus dem Heimnetz nicht erreichbar, Radio läuft aber).
+func (s *Server) checkInputFirewall() {
+	if s.BaseDir == "" {
+		return
+	}
+	out, err := exec.Command(filepath.Join(s.BaseDir, "bin/strev-fw.sh"), "input").CombinedOutput()
+	if err != nil {
+		s.wlog("Firewall: %s", bytes.TrimSpace(out))
+	} else {
+		s.wlog("Firewall: INPUT-Regeln vollständig")
+	}
+}
+
+// netSummary beschreibt den Netzwerkzustand für das Protokoll (ohne SSIDs).
+func (s *Server) netSummary(ctx context.Context) string {
+	ifs, cnt, err := s.Bose.NetworkInfo(ctx)
+	if err != nil {
+		return "networkInfo: " + err.Error()
+	}
+	var b strings.Builder
+	for _, i := range ifs {
+		if i.Name == "wlan1" {
+			continue
+		}
+		fmt.Fprintf(&b, "%s=%s ip=%q ", i.Name, i.State, i.IPAddress)
+	}
+	fmt.Fprintf(&b, "profile=%d", cnt)
+	return b.String()
+}
+
+// wifiLogMax begrenzt das Protokoll der WLAN-Tests in /mnt/nv (Flash, übersteht einen Neustart).
+const wifiLogMax = 32 << 10
+
+// wlog schreibt ins normale Log und zusätzlich in BaseDir/wifitest.log. Nie Passwörter oder SSIDs übergeben.
+func (s *Server) wlog(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	log.Printf("wifi: %s", msg)
+	if s.BaseDir == "" {
+		return
+	}
+	s.wlogMu.Lock()
+	defer s.wlogMu.Unlock()
+	p := filepath.Join(s.BaseDir, "wifitest.log")
+	if st, err := os.Stat(p); err == nil && st.Size() > wifiLogMax {
+		if b, err := os.ReadFile(p); err == nil {
+			b = b[len(b)-wifiLogMax/2:]
+			if i := bytes.IndexByte(b, '\n'); i >= 0 {
+				b = b[i+1:]
+			}
+			_ = os.WriteFile(p, b, 0o600)
+		}
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), msg)
+	f.Close()
 }
 
 func (s *Server) ipBin() string {
@@ -480,6 +601,147 @@ func (s *Server) ipBin() string {
 		return s.WiFi.IP
 	}
 	return "/sbin/ip"
+}
+
+func (s *Server) profilesPath() string {
+	if s.ProfilesPath != "" {
+		return s.ProfilesPath
+	}
+	return wifi.ProfilesPath
+}
+
+// wifiForget merkt WLANs zum Entfernen vor (oder hebt die Vormerkung auf). Entfernt wird erst
+// gesammelt mit wifiApply, weil dafür ein Neustart nötig ist. Die Vormerkung liegt nur im RAM.
+func (s *Server) wifiForget(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SSID string `json:"ssid"`
+		All  bool   `json:"all"`
+		Undo bool   `json:"undo"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ungültige Anfrage"})
+		return
+	}
+	list, err := wifi.Profiles(s.profilesPath())
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "Die gespeicherten WLANs sind nicht lesbar."})
+		return
+	}
+	s.forgetMu.Lock()
+	defer s.forgetMu.Unlock()
+	if s.forget == nil {
+		s.forget = map[string]bool{}
+	}
+	found := false
+	for _, p := range list {
+		if req.All || p.SSID == req.SSID {
+			found = true
+			if req.Undo {
+				delete(s.forget, p.SSID)
+			} else {
+				s.forget[p.SSID] = true
+			}
+		}
+	}
+	if !found && !(req.All && req.Undo) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "Dieses WLAN ist nicht (mehr) gespeichert."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pending": len(s.forget)})
+}
+
+// wifiApply entfernt alle vorgemerkten WLANs und startet das Gerät neu. Die Firmware hat dafür
+// keine API: NetManager liest NetworkProfiles.xml beim Start und schreibt sie nur bei Änderungen
+// (getestet 2026-10-27), daher werden die Zeilen der Profile entfernt (Sicherung in BaseDir/backup)
+// und das Gerät neu gestartet. Ein Neustart nur von NetManager führt laut Shepherd-Konfiguration
+// (recovery="reboot") ohnehin zum Neustart.
+func (s *Server) wifiApply(w http.ResponseWriter, r *http.Request) {
+	if !s.wifiMu.TryLock() {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "Es läuft gerade ein Verbindungstest. Bitte kurz warten."})
+		return
+	}
+	s.forgetMu.Lock()
+	pending := make([]string, 0, len(s.forget))
+	for ssid := range s.forget {
+		pending = append(pending, ssid)
+	}
+	s.forgetMu.Unlock()
+	fail := func(msg string, err error) {
+		s.wifiMu.Unlock()
+		s.wlog("Entfernen fehlgeschlagen: %v", err)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": msg})
+	}
+	if len(pending) == 0 {
+		fail("Es sind keine WLANs zum Entfernen vorgemerkt.", errors.New("nichts vorgemerkt"))
+		return
+	}
+	p := s.profilesPath()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		fail("Die gespeicherten WLANs sind nicht lesbar.", err)
+		return
+	}
+	out := b
+	removed := 0
+	for _, ssid := range pending {
+		if o, err := wifi.RemoveProfile(out, ssid); err == nil {
+			out = o
+			removed++
+		}
+	}
+	if removed == 0 {
+		s.forgetMu.Lock()
+		s.forget = nil
+		s.forgetMu.Unlock()
+		fail("Die vorgemerkten WLANs sind nicht mehr gespeichert.", errors.New("keine Treffer"))
+		return
+	}
+	bak := filepath.Join(s.BaseDir, "backup", "NetworkProfiles-"+time.Now().Format("20060102-150405")+".xml")
+	if err := config.WriteAtomic(bak, b, 0o600); err != nil {
+		fail("Sicherung fehlgeschlagen, nichts geändert.", err)
+		return
+	}
+	if err := config.WriteAtomic(p, out, 0o644); err != nil {
+		fail("Speichern fehlgeschlagen, nichts geändert.", err)
+		return
+	}
+	s.wlog("%d Profil(e) entfernt, Sicherung %s, Neustart folgt", removed, filepath.Base(bak))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reboot": true, "removed": removed,
+		"message": "Netzwerkänderungen übernommen. Das Gerät startet jetzt neu (ca. 1–2 Minuten), danach bitte neu anmelden."})
+	go func() {
+		time.Sleep(3 * time.Second) // Antwort an den Browser zuerst ausliefern
+		if s.Reboot != nil {
+			s.Reboot()
+			s.wifiMu.Unlock()
+			return
+		}
+		_ = exec.Command("/bin/sync").Run()
+		if out, err := exec.Command("/sbin/reboot").CombinedOutput(); err != nil {
+			s.wlog("reboot: %v %s", err, out)
+			s.wifiMu.Unlock()
+		}
+	}()
+}
+
+// wifiProfiles liefert die gespeicherten WLANs (nur SSID, Sicherheit, Priorität).
+func (s *Server) wifiProfiles(w http.ResponseWriter, r *http.Request) {
+	list, err := wifi.Profiles(s.profilesPath())
+	if err != nil {
+		log.Printf("wifi profiles: %v", err)
+		writeJSON(w, http.StatusOK, map[string]any{"error": "Gespeicherte WLANs nicht lesbar"})
+		return
+	}
+	type entry struct {
+		wifi.Profile
+		Pending bool `json:"pending"` // zum Entfernen vorgemerkt
+	}
+	out := make([]entry, len(list))
+	s.forgetMu.Lock()
+	for i, p := range list {
+		out[i] = entry{p, s.forget[p.SSID]}
+	}
+	s.forgetMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": out})
 }
 
 func (s *Server) wifiResultGet(w http.ResponseWriter, r *http.Request) {

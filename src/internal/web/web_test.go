@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,9 +19,10 @@ import (
 const testPW = "1234-5678"
 
 type fakeCore struct {
-	srv  *httptest.Server
-	puts atomic.Int32
-	cfg  config.Config
+	srv              *httptest.Server
+	puts             atomic.Int32
+	forgets, applies atomic.Int32
+	cfg              config.Config
 }
 
 func newFakeCore(t *testing.T, token string) *fakeCore {
@@ -37,6 +39,18 @@ func newFakeCore(t *testing.T, token string) *fakeCore {
 			fc.puts.Add(1)
 			_ = json.NewDecoder(r.Body).Decode(&fc.cfg)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		case r.Method == "POST" && r.URL.Path == "/internal/wifi/connect":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "started": true, "message": "Der Test läuft"})
+		case r.Method == "GET" && r.URL.Path == "/internal/wifi/result":
+			_ = json.NewEncoder(w).Encode(map[string]any{"running": true, "ssid": "Netz"})
+		case r.Method == "POST" && r.URL.Path == "/internal/wifi/forget":
+			fc.forgets.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "pending": 1})
+		case r.Method == "POST" && r.URL.Path == "/internal/wifi/apply":
+			fc.applies.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "reboot": true, "message": "Neustart folgt."})
+		case r.Method == "GET" && r.URL.Path == "/internal/wifi/profiles":
+			_ = json.NewEncoder(w).Encode(map[string]any{"profiles": []map[string]any{{"ssid": "Heimnetz <1>", "security": "wpa_or_wpa2"}, {"ssid": "Alt", "security": "none", "pending": true}}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -362,7 +376,7 @@ func TestPostRedirectGet(t *testing.T) {
 		t.Error("Erfolgsmeldung nach Neuladen noch da")
 	}
 	// WLAN-Eingabefehler: Redirect, Passwort wird nie in die Seite geschrieben
-	wf := url.Values{"csrf": {tok}, "ssid_manual": {"Netz"}, "security": {"wpa_or_wpa2"}, "password": {"kurz7"}}
+	wf := url.Values{"csrf": {tok}, "ssid_manual": {"Netz"}, "security": {"wpa_or_wpa2"}, "wkey": {"kurz7"}}
 	if w := do(h, "POST", "/wlan/connect", wf, []*http.Cookie{sid}, nil); w.Code != 303 {
 		t.Fatalf("WLAN ungültig: %d", w.Code)
 	}
@@ -371,8 +385,73 @@ func TestPostRedirectGet(t *testing.T) {
 		t.Error("WLAN-Eingaben nach Redirect falsch")
 	}
 	// kein Passwortfeld auf der Seite (Browser fragen sonst „Passwort speichern?“)
-	if strings.Contains(g.Body.String(), `type="password"`) {
+	if strings.Contains(g.Body.String(), `type="password"`) || strings.Contains(g.Body.String(), `name="password"`) {
 		t.Error("type=password auf der Seite")
+	}
+}
+
+func TestWlanAsync(t *testing.T) {
+	s, fc := setup(t)
+	h := s.Handler()
+	_, sid := login(t, h, testPW)
+	tok := csrfOf(t, h, sid)
+	wf := url.Values{"csrf": {tok}, "ssid_manual": {"Netz"}, "security": {"wpa_or_wpa2"}, "wkey": {"langgenug"}}
+	w := do(h, "POST", "/wlan/connect", wf, []*http.Cookie{sid}, map[string]string{"X-Strev-Async": "1"})
+	var res struct {
+		Started  bool
+		Location string
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || !res.Started || res.Location != "/wlan#netzwerk" {
+		t.Fatalf("async connect: %d %s", w.Code, w.Body)
+	}
+	// Eingabefehler: kein Start, Meldung liegt für die nächste Seite bereit
+	wf.Set("wkey", "kurz7")
+	w = do(h, "POST", "/wlan/connect", wf, []*http.Cookie{sid}, map[string]string{"X-Strev-Async": "1"})
+	if json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Started {
+		t.Fatalf("async ungültig: %s", w.Body)
+	}
+	g := do(h, "GET", "/wlan", nil, []*http.Cookie{sid}, nil)
+	if !strings.Contains(g.Body.String(), `value="Netz"`) || strings.Contains(g.Body.String(), "kurz7") {
+		t.Error("Eingaben nach async-Fehler nicht angezeigt")
+	}
+	if !strings.Contains(g.Body.String(), "Heimnetz &lt;1&gt;") {
+		t.Error("gespeicherte SSID fehlt oder nicht escaped")
+	}
+	if w := do(h, "GET", "/wlan/status", nil, []*http.Cookie{sid}, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"running":true`) {
+		t.Errorf("status: %d %s", w.Code, w.Body)
+	}
+	body := g.Body.String()
+	if !strings.Contains(body, `action="/wlan/forget"`) || !strings.Contains(body, "Alle entfernen") || !strings.Contains(body, "Rückgängig") {
+		t.Error("Entfernen/Alle entfernen/Rückgängig fehlt")
+	}
+	if !strings.Contains(body, `name="apply_network"`) || !strings.Contains(body, "erst nach einem Neustart") {
+		t.Error("Leiste für Netzwerkänderungen fehlt")
+	}
+	// Entfernen merkt nur vor (Redirect), kein Übernehmen
+	if w := do(h, "POST", "/wlan/forget", url.Values{"csrf": {tok}, "ssid": {"Heimnetz <1>"}}, []*http.Cookie{sid}, nil); w.Code != 303 || fc.forgets.Load() != 1 || fc.applies.Load() != 0 {
+		t.Errorf("forget: %d", w.Code)
+	}
+	if w := do(h, "POST", "/wlan/forget", url.Values{"ssid": {"x"}}, []*http.Cookie{sid}, nil); w.Code != 403 {
+		t.Errorf("forget ohne CSRF: %d", w.Code)
+	}
+	// Übernehmen speichert die Sender mit und startet neu
+	pf := url.Values{"csrf": {tok}, "apply_network": {"1"}}
+	for i, p := range config.Defaults().Presets {
+		pf.Set("name"+strconv.Itoa(i+1), p.Name)
+		pf.Set("url"+strconv.Itoa(i+1), p.URL)
+	}
+	w = do(h, "POST", "/presets", pf, []*http.Cookie{sid}, map[string]string{"X-Strev-Async": "1"})
+	if json.Unmarshal(w.Body.Bytes(), &res) != nil || !res.Started || fc.puts.Load() != 1 || fc.applies.Load() != 1 {
+		t.Errorf("apply: %d %s puts=%d applies=%d", w.Code, w.Body, fc.puts.Load(), fc.applies.Load())
+	}
+	// ungültige Sender: nichts übernehmen, kein Neustart
+	pf.Set("url2", "ftp://x")
+	w = do(h, "POST", "/presets", pf, []*http.Cookie{sid}, map[string]string{"X-Strev-Async": "1"})
+	if json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Started || fc.applies.Load() != 1 {
+		t.Errorf("apply ungültig: %s", w.Body)
+	}
+	if w := do(h, "GET", "/wlan/status", nil, nil, nil); w.Code != 303 {
+		t.Errorf("status ohne Sitzung: %d", w.Code)
 	}
 }
 

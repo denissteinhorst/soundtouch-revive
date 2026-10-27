@@ -48,6 +48,7 @@ respawn web $S/bin/strev web
   while :; do
     sleep 30
     $S/bin/strev-fw.sh check || { $S/bin/strev-fw.sh apply; log "Wächter: Firewall-Regeln wiederhergestellt"; }
+    [ -e $V/wifitest ] || { m=$($S/bin/strev-fw.sh input) || log "Wächter: $m"; }
     bind_all
     cmp -s $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml || {
       cp $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml; log "Wächter: Override-XML wiederhergestellt"
