@@ -187,6 +187,8 @@ Option: `strev core -boot-screen 0` schaltet den Boot-Bildschirm ab.
 
 Interpret und Titel stehen zusammen mittig unter der Linie, alles zentriert. Sie stammen aus den **ICY-Metadaten** des Streams: Der Proxy fordert sie beim Sender immer an (`Icy-MetaData: 1`), liest `StreamTitle='Interpret - Titel'` und entfernt die Metadaten, bevor der Stream an Bose geht (Bose selbst meldet bei unseren Sendern als `track` nur den Sendernamen). Ohne „ - “ gilt alles als Titel; nicht-UTF-8 wird als Latin-1 gelesen.
 
+**Ladekreisel:** Solange noch kein Interpret/Titel da ist (Start, Senderwechsel), dreht sich an ihrer Stelle ein Kreis aus 8 Punkten (10 Bilder/s). Metadaten gelten nur, wenn ihr Stream nach dem Senderwechsel begonnen hat, alte Titel bleiben also nicht stehen. Sendet ein Sender keine Metadaten, steht nach 20 s nur der Sendername.
+
 **Scrollen:** Ist eine Zeile breiter als das Display (abzüglich 4 px Rand), steht sie zuerst linksbündig (3 s), scrollt dann einmal bis zum Ende (30 px/s, 15 Bilder/s), bleibt dort 2 s, springt zurück und scrollt nach **15 s** erneut. Stehen beide Zeilen über, scrollen sie gleichzeitig. Der Text wird einmal gerastert und pro Bild nur verschoben. Ohne Scrollen wird das Bild nicht neu geschrieben.
 
 **Lautstärke/Stumm:** Ändert sich die Lautstärke (Abfrage alle 300 ms), stehen 2,5 s lang „Lautstärke N“ und ein Balken an Stelle von Interpret/Titel; bei Stummschaltung dauerhaft „Stumm“.
