@@ -75,6 +75,7 @@ func runCore(args []string) {
 	fs := flag.NewFlagSet("core", flag.ExitOnError)
 	cfgPath := fs.String("config", filepath.Join(baseDir, "data/config.json"), "Konfiguration")
 	iptables := fs.String("iptables", "/usr/sbin/iptables", "iptables (leer = keine Firewall-Steuerung)")
+	hold := fs.Bool("bose-hold", false, "Bose-Zeichen-Thread während eigener Szenen anhalten (blockierte BoseApp nach einiger Zeit, daher aus)")
 	bootSec := fs.Int("boot-screen", core.BootSeconds, "Boot-Bildschirm (Adresse + Sitzungspasswort) so viele Sekunden zeigen (0 = aus)")
 	_ = fs.Parse(args)
 
@@ -104,7 +105,9 @@ func runCore(args []string) {
 		// der Kernel teilt die CPU nach Priorität (bei GOMAXPROCS=1 blockierte die Berechnung den Wächter)
 		runtime.GOMAXPROCS(2)
 		s.Display = display.NewOverlay(fb)
-		s.Display.Hold = display.NewBoseHold()
+		if *hold {
+			s.Display.Hold = display.NewBoseHold()
+		}
 		if s.Fonts, err = display.LoadFonts(display.DeviceFont); err != nil {
 			log.Printf("display: Schrift: %v", err)
 			s.Display = nil

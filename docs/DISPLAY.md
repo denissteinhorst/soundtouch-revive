@@ -38,6 +38,8 @@ Weil Bose ständig neu zeichnet, reicht es nicht, einmal ein Bild zu schreiben: 
 Das allein reicht aber **nicht**: Der Kernel (3.14, `PREEMPT_NONE`, HZ 100) weckt den Wächter teils erst nach 40–46 ms, selbst mit Echtzeit-Priorität. In ~20 % der Fälle startet die SPI-Übertragung, bevor zurückkopiert ist, und das Bose-Bild blitzt kurz auf (sichtbar v. a. beim Boot-Bildschirm). Ein eigener Wächter-Prozess mit `SCHED_FIFO` half nicht und wurde vom Bose-Kernel abgeschossen (`RT Watchdog Timeout`).
 
 ### Bose anhalten statt überdecken (`display.BoseHold`)
+
+> **⚠ Standardmäßig AUS (27.10.2026):** Nach rund 30 min mit angehaltenem Thread während der Wiedergabe hing BoseApp: Die API (`/volume`, `/now_playing`) antwortete nicht mehr, Tasten und Fernbedienung reagierten nicht. Vermutlich wartet ein anderer Thread irgendwann synchron auf `ViewManagerTask`. Nach dem Freigeben lief BoseApp sofort wieder (ohne Neustart). Kurze Tests (5 min Standby, 40 s Wiedergabe) waren unauffällig. Einschalten nur zum Testen: `strev core -bose-hold`. Ohne Anhalten gilt wieder der Wächter und damit gelegentliches Flackern.
 Gezeichnet wird in BoseApp ausschließlich vom Thread **`ViewManagerTask`** (gemessen: hält man ihn an, ändert sich der Framebuffer nicht mehr; vorher 257 Neuzeichnungen in 31 s, angehalten 0). Solange eine Szene läuft, hält strev **nur diesen einen Thread** per `ptrace` an (`PTRACE_SEIZE` + `PTRACE_INTERRUPT`, kein Signal an den Prozess):
 - Bose zeichnet dann gar nicht mehr → kein Rennen, **kein Flackern**.
 - BoseApp läuft sonst normal weiter: Audio, API, Tasten, Lautstärke, Senderwechsel (geprüft: 300 s im Standby, 40 s während der Wiedergabe; PID, Speicher unverändert).
