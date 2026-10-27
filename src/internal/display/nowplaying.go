@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strconv"
 	"time"
 
@@ -17,6 +18,7 @@ type NowPlaying struct {
 	Volume                 int // 0–100
 	Mute                   bool
 	ShowVolume             bool // Lautstärke statt Interpret/Titel zeigen
+	Loading                bool // noch keine Metadaten: Ladekreisel statt Interpret/Titel
 }
 
 // Maße der Senderanzeige (abgestimmt auf das Vorlagebild des Nutzers, 128 × 100).
@@ -39,6 +41,11 @@ const (
 	npEndHold   = 2 * time.Second
 	npRepeat    = 15 * time.Second
 	npStill     = 250 * time.Millisecond // Standbild: so oft auf Änderungen prüfen
+
+	npSpinDots   = 8
+	npSpinRadius = 9                      // Radius des Kreises der Punkte
+	npSpinDot    = 1.7                    // Radius eines Punkts
+	npSpinStep   = 100 * time.Millisecond // 10 Bilder/s
 )
 
 // NowPlayingView zeichnet die Senderanzeige: oben Sendername, Linie, darunter Interpret und
@@ -54,6 +61,8 @@ type NowPlayingView struct {
 	maxOv int       // größter Überstand aller Zeilen
 	rest  *image.Gray
 	end   *image.Gray
+	spin  [npSpinDots]*image.Gray // Bilder des Ladekreisels (je Drehstellung, zwischengespeichert)
+	spinY int                     // Mittelpunkt des Ladekreisels
 }
 
 type npLine struct {
@@ -92,9 +101,10 @@ func (v *NowPlayingView) Set(np NowPlaying, now time.Time) error {
 	areaTop := ruleY + 1
 	v.lines = v.lines[:0]
 	v.maxOv = 0
+	v.spinY = areaTop + (v.h-areaTop)/2
 	if np.ShowVolume {
 		v.drawVolume(base, areaTop)
-	} else {
+	} else if !np.Loading {
 		type spec struct {
 			text string
 			size float64
@@ -137,6 +147,7 @@ func (v *NowPlayingView) Set(np NowPlaying, now time.Time) error {
 	}
 	v.base = base
 	v.rest, v.end = nil, nil
+	v.spin = [npSpinDots]*image.Gray{}
 	if text {
 		v.start = now
 	}
@@ -177,6 +188,14 @@ func (v *NowPlayingView) drawVolume(img *image.Gray, areaTop int) {
 
 // Frames liefert die nächsten Bilder ab now (Standbild: ein Bild bis zur nächsten Prüfung).
 func (v *NowPlayingView) Frames(now time.Time) []Frame {
+	if v.np.Loading && !v.np.ShowVolume {
+		p := int(now.Sub(v.start) / npSpinStep)
+		fr := make([]Frame, 3)
+		for i := range fr {
+			fr[i] = Frame{Img: v.spinImg((p + i) % npSpinDots), Dur: npSpinStep}
+		}
+		return fr
+	}
 	if v.maxOv == 0 {
 		return []Frame{{Img: v.restImg(), Dur: npStill}}
 	}
@@ -207,6 +226,36 @@ func (v *NowPlayingView) Frames(now time.Time) []Frame {
 		}
 		return []Frame{{Img: v.end, Dur: min(npStill, wait+scroll+npEndHold-t)}}
 	}
+}
+
+// spinImg zeichnet den Ladekreisel in Drehstellung p: 8 Punkte im Kreis, der vorderste hell,
+// dahinter ausblendend (kantengeglättet).
+func (v *NowPlayingView) spinImg(p int) *image.Gray {
+	if v.spin[p] != nil {
+		return v.spin[p]
+	}
+	img := Clone(v.base)
+	cx, cy := float64(v.w)/2, float64(v.spinY)
+	for i := 0; i < npSpinDots; i++ {
+		age := (p - i + npSpinDots) % npSpinDots // 0 = vorderster Punkt
+		level := 255 - age*215/(npSpinDots-1)
+		a := 2*math.Pi*float64(i)/npSpinDots - math.Pi/2
+		dx, dy := cx+npSpinRadius*math.Cos(a), cy+npSpinRadius*math.Sin(a)
+		for y := int(dy - 3); y <= int(dy+3); y++ {
+			for x := int(dx - 3); x <= int(dx+3); x++ {
+				if !image.Pt(x, y).In(img.Rect) {
+					continue
+				}
+				d := math.Hypot(float64(x)+0.5-dx, float64(y)+0.5-dy)
+				cov := math.Min(1, math.Max(0, npSpinDot+0.5-d))
+				if c := uint8(float64(level) * cov); c > img.Pix[y*img.Stride+x] {
+					img.Pix[y*img.Stride+x] = c
+				}
+			}
+		}
+	}
+	v.spin[p] = img
+	return img
 }
 
 func (v *NowPlayingView) restImg() *image.Gray {

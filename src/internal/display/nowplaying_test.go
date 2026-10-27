@@ -58,3 +58,25 @@ func TestNowPlayingView(t *testing.T) {
 		os.WriteFile(d+"/np-vol.png", b, 0o644)
 	}
 }
+
+func TestNowPlayingSpinner(t *testing.T) {
+	fs, _ := LoadFonts("/nicht/vorhanden.ttf")
+	v := fs.NewNowPlayingView(128, 100)
+	t0 := time.Unix(1000, 0)
+	v.Set(NowPlaying{Station: "WDR 2", Loading: true}, t0)
+	fr := v.Frames(t0)
+	if len(fr) != 3 || fr[0].Img == fr[1].Img || fr[0].Dur != npSpinStep {
+		t.Fatal("Ladekreisel muss sich drehen")
+	}
+	if v.Frames(t0.Add(8 * npSpinStep))[0].Img != fr[0].Img {
+		t.Fatal("Drehstellungen werden zwischengespeichert")
+	}
+	if d := os.Getenv("NP_PNG"); d != "" {
+		b, _ := PNG(fr[0].Img)
+		os.WriteFile(d+"/np-spin.png", b, 0o644)
+	}
+	v.Set(NowPlaying{Station: "WDR 2", Title: "Männer"}, t0)
+	if len(v.Frames(t0)) != 1 {
+		t.Fatal("mit Titel kein Ladekreisel")
+	}
+}

@@ -302,6 +302,9 @@ type radioState struct {
 	volUntil time.Time // bis dahin Lautstärke statt Interpret/Titel zeigen
 }
 
+// metaWait: so lange wartet die Senderanzeige mit Ladekreisel auf Interpret/Titel.
+const metaWait = 20 * time.Second
+
 // volumeShow: so lange bleibt die Lautstärke nach einer Änderung sichtbar.
 const volumeShow = 2500 * time.Millisecond
 
@@ -352,6 +355,8 @@ func (s *Server) startRadio(ctx context.Context, station string) *radioState {
 	content := func() display.NowPlaying {
 		s.metaMu.Lock()
 		artist, title := proxy.SplitTitle(s.metaTitle)
+		// Ladekreisel, bis Metadaten kommen; sendet der Sender keine, nach metaWait nur der Sendername
+		loading := s.metaTitle == "" && time.Since(s.metaSince) < metaWait
 		s.metaMu.Unlock()
 		st.mu.Lock()
 		defer st.mu.Unlock()
@@ -359,6 +364,7 @@ func (s *Server) startRadio(ctx context.Context, station string) *radioState {
 			Station: st.station, Artist: artist, Title: title,
 			Volume: st.vol.Actual, Mute: st.vol.Mute,
 			ShowVolume: st.vol.Mute || time.Now().Before(st.volUntil),
+			Loading:    loading,
 		}
 	}
 	now := time.Now()
