@@ -104,3 +104,19 @@ func TestNowPlayingClock(t *testing.T) {
 		os.WriteFile(d+"/np-datum.png", b, 0o644)
 	}
 }
+
+func TestNowPlayingTitleOnly(t *testing.T) {
+	fs, _ := LoadFonts("/nicht/vorhanden.ttf")
+	v := fs.NewNowPlayingView(128, 100)
+	t0 := time.Date(2026, 10, 27, 10, 30, 0, 0, time.Local)
+	v.Set(NowPlaying{Station: "WDR 2", Artist: "Herbert Grönemeyer", Title: "Männer"}, t0)
+	both := v.lines[1].top
+	v.Set(NowPlaying{Station: "WDR 2", Title: "Männer"}, t0)
+	if len(v.lines) != 1 || v.lines[0].top >= both {
+		t.Fatal("ohne Interpret muss der Titel höher (mittig) stehen")
+	}
+	if d := os.Getenv("NP_PNG"); d != "" {
+		b, _ := PNG(v.restImg())
+		os.WriteFile(d+"/np-titel.png", b, 0o644)
+	}
+}

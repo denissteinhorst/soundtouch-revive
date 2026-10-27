@@ -181,6 +181,15 @@ func (v *NowPlayingView) render(now time.Time) error {
 	if np.ShowVolume {
 		v.drawVolume(base, areaTop, titleBase)
 	} else if !np.Loading {
+		// nur eine Zeile (meist: kein Interpret): sie steht vertikal mittig im Bereich von Interpret und Titel
+		if (np.Artist == "") != (np.Title == "") {
+			blockTop := ruleY + npRuleBelow
+			if np.Artist == "" {
+				titleBase = blockTop + (titleBase-blockTop-capHeight(tf))/2 + capHeight(tf)
+			} else {
+				artistBase = blockTop + (titleBase-blockTop-capHeight(af))/2 + capHeight(af)
+			}
+		}
 		for _, s := range []struct {
 			text string
 			f    font.Face
