@@ -29,7 +29,6 @@ const (
 	npStationGray = 150
 	npRuleGap     = 4 // Grundlinie Sender → Linie
 	npRuleBelow   = 8 // Linie → Oberkante Interpret
-	npBottom      = 5 // Grundlinie Titel → unterer Rand (Platz für Unterlängen)
 	npRuleInset   = 24
 	npRuleGray    = 90
 	npArtistSize  = 11
@@ -54,7 +53,7 @@ const (
 	npDateSize   = 13
 	npDateGray   = 200
 	npDateGap    = 6                // Grundlinie Wochentag → Oberkante Datum
-	npTopGap     = 4                // Uhrbereich endet so weit über dem Sendernamen
+	npTopGap     = 8                // Uhrbereich → Oberkante Sendername
 	npClockCycle = 15 * time.Second // Uhrzeit und Datum wechseln sich ab
 )
 
@@ -63,9 +62,9 @@ var (
 	npMonths   = [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}
 )
 
-// NowPlayingView zeichnet die Senderanzeige, am unteren Rand ausgerichtet: Titel (groß) unten,
-// darüber Interpret, Linie und Sendername, alles zentriert. Im Platz darüber wechseln sich alle 15 s
-// Uhrzeit (HH:MM) und Wochentag mit Datum ab. Zu lange Zeilen stehen zuerst linksbündig, scrollen
+// NowPlayingView zeichnet die Senderanzeige, als Block vertikal mittig: oben im Wechsel alle 15 s
+// Uhrzeit (HH:MM) bzw. Wochentag mit Datum, darunter Sendername, Linie, Interpret und (groß) Titel,
+// alles horizontal zentriert. Zu lange Zeilen stehen zuerst linksbündig, scrollen
 // dann einmal bis zum Ende, springen zurück und scrollen nach npRepeat erneut.
 type NowPlayingView struct {
 	fs    *Fonts
@@ -146,26 +145,30 @@ func (v *NowPlayingView) render(now time.Time) error {
 	if sf == nil || af == nil || tf == nil {
 		return errors.New("Schrift nicht verfügbar")
 	}
-	titleBase := v.h - npBottom
-	artistBase := titleBase - capHeight(tf) - npLineGap
-	ruleY := artistBase - capHeight(af) - npRuleBelow
-	stationBase := ruleY - npRuleGap
-	topEnd := stationBase - capHeight(sf) - npTopGap
+	cf, df := face(npClockSize), face(npDateSize)
+	if cf == nil || df == nil {
+		return errors.New("Schrift nicht verfügbar")
+	}
+	// Der ganze Block (Uhr/Datum bis Titel, nach sichtbaren Kanten) steht vertikal mittig. Der
+	// Uhrbereich ist so hoch wie das größere von Uhrzeit und Datum, damit beim Wechsel nichts springt.
+	topH := max(capHeight(cf), 2*capHeight(df)+npDateGap)
+	total := topH + npTopGap + capHeight(sf) + npRuleGap + npRuleBelow + capHeight(af) + npLineGap + capHeight(tf)
+	topY := (v.h - total) / 2
+	stationBase := topY + topH + npTopGap + capHeight(sf)
+	ruleY := stationBase + npRuleGap
+	artistBase := ruleY + npRuleBelow + capHeight(af)
+	titleBase := artistBase + npLineGap + capHeight(tf)
 
 	base := image.NewGray(image.Rect(0, 0, v.w, v.h))
 	v.top = topText(now)
 	if clock, date, two := strings.Cut(v.top, "\n"); !two && clock != "" {
-		if cf := face(npClockSize); cf != nil {
-			ch := capHeight(cf)
-			drawCentered(base, cf, clock, (topEnd-ch)/2+ch, 255, v.w)
-		}
+		ch := capHeight(cf)
+		drawCentered(base, cf, clock, topY+(topH-ch)/2+ch, 255, v.w)
 	} else if two {
-		if df := face(npDateSize); df != nil {
-			ch := capHeight(df)
-			y := (topEnd - (2*ch + npDateGap)) / 2
-			drawCentered(base, df, clock, y+ch, npDateGray, v.w)
-			drawCentered(base, df, date, y+2*ch+npDateGap, npDateGray, v.w)
-		}
+		ch := capHeight(df)
+		y := topY + (topH-(2*ch+npDateGap))/2
+		drawCentered(base, df, clock, y+ch, npDateGray, v.w)
+		drawCentered(base, df, date, y+2*ch+npDateGap, npDateGray, v.w)
 	}
 	drawCentered(base, sf, np.Station, stationBase, npStationGray, v.w)
 	for x := npRuleInset; x < v.w-npRuleInset; x++ {
@@ -174,9 +177,9 @@ func (v *NowPlayingView) render(now time.Time) error {
 	areaTop := ruleY + 1
 	v.lines = v.lines[:0]
 	v.maxOv = 0
-	v.spinY = areaTop + (v.h-areaTop)/2
+	v.spinY = areaTop + (titleBase-areaTop)/2
 	if np.ShowVolume {
-		v.drawVolume(base, areaTop)
+		v.drawVolume(base, areaTop, titleBase)
 	} else if !np.Loading {
 		for _, s := range []struct {
 			text string
@@ -205,8 +208,8 @@ func (v *NowPlayingView) render(now time.Time) error {
 	return nil
 }
 
-// drawVolume zeigt „Lautstärke N“ (bzw. „Stumm“) und einen Balken im Bereich unter der Linie.
-func (v *NowPlayingView) drawVolume(img *image.Gray, areaTop int) {
+// drawVolume zeigt „Lautstärke N“ (bzw. „Stumm“) und einen Balken im Bereich von Interpret und Titel.
+func (v *NowPlayingView) drawVolume(img *image.Gray, areaTop, areaBottom int) {
 	f, err := v.fs.face(npArtistSize)
 	if err != nil {
 		return
@@ -218,7 +221,7 @@ func (v *NowPlayingView) drawVolume(img *image.Gray, areaTop int) {
 	}
 	const barH, gap = 6, 8
 	ch := capHeight(f)
-	y := areaTop + (v.h-areaTop-(ch+gap+barH))/2
+	y := areaTop + (areaBottom-areaTop-(ch+gap+barH))/2
 	drawCentered(img, f, label, y+ch, npArtistGray, v.w)
 	by := y + ch + gap
 	x0, x1 := npRuleInset, v.w-npRuleInset
