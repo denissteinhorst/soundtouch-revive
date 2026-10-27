@@ -185,7 +185,7 @@ Alles steht als ein Block **vertikal mittig** (nach sichtbaren Kanten, von der O
 | Zeile | Inhalt | Größe / Helligkeit |
 |---|---|---|
 | oben | im Wechsel alle 15 s: Uhrzeit `HH:MM` bzw. Wochentag + Datum („Dienstag“ / „27. Oktober 2026“). Vor der Zeitsynchronisation leer | Uhr 30 px weiß, Datum 13 px Grau 200 |
-| | Sendername (`stationName` von Bose), 8 px unter dem Uhrbereich | 11 px, Grau 150 |
+| | Sendername (`stationName` von Bose), 16 px unter dem Uhrbereich | 11 px, Grau 150 |
 | Linie | 1 px, 24 px Rand, 4 px unter dem Sendernamen | Grau 90 |
 | | Interpret, 8 px unter der Linie | 11 px, Grau 200 |
 | unten | Titel, 8 px unter dem Interpreten | 17 px, weiß |

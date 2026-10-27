@@ -53,7 +53,7 @@ const (
 	npDateSize   = 13
 	npDateGray   = 200
 	npDateGap    = 6                // Grundlinie Wochentag → Oberkante Datum
-	npTopGap     = 8                // Uhrbereich → Oberkante Sendername
+	npTopGap     = 16               // Uhrbereich → Oberkante Sendername
 	npClockCycle = 15 * time.Second // Uhrzeit und Datum wechseln sich ab
 )
 
