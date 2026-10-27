@@ -188,7 +188,7 @@ Alles steht als ein Block **vertikal mittig** (nach sichtbaren Kanten, von der O
 | | Interpret, 8 px unter der Linie | 11 px, Grau 200 |
 | unten | Titel, 8 px unter dem Interpreten | 17 px, weiß |
 
-Alles zentriert. Fehlt Interpret oder Titel, bleibt dessen Platz frei. Sie stammen aus den **ICY-Metadaten** des Streams: Der Proxy fordert sie beim Sender immer an (`Icy-MetaData: 1`), liest `StreamTitle='Interpret - Titel'` und entfernt die Metadaten, bevor der Stream an Bose geht (Bose selbst meldet bei unseren Sendern als `track` nur den Sendernamen). Ohne „ - “ gilt alles als Titel; nicht-UTF-8 wird als Latin-1 gelesen.
+Alles zentriert. Gibt es nur eine der beiden Zeilen (meist: kein Interpret), steht sie vertikal mittig im Bereich von Interpret und Titel; der Rest des Blocks bleibt an seinem Platz. Sie stammen aus den **ICY-Metadaten** des Streams: Der Proxy fordert sie beim Sender immer an (`Icy-MetaData: 1`), liest `StreamTitle='Interpret - Titel'` und entfernt die Metadaten, bevor der Stream an Bose geht (Bose selbst meldet bei unseren Sendern als `track` nur den Sendernamen). Ohne „ - “ gilt alles als Titel; nicht-UTF-8 wird als Latin-1 gelesen.
 
 **Ladekreisel:** Solange noch kein Interpret/Titel da ist (Start, Senderwechsel), dreht sich an ihrer Stelle ein Kreis aus 8 Punkten (10 Bilder/s). Metadaten gelten nur, wenn ihr Stream nach dem Senderwechsel begonnen hat, alte Titel bleiben also nicht stehen. Sendet ein Sender keine Metadaten, steht nach 20 s nur der Sendername.
 
