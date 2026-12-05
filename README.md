@@ -160,6 +160,9 @@ backup/     device backups (not in Git)
 - **No warranty, no liability.** The content was written to the best of my knowledge and tested on one SoundTouch 20 and one SoundTouch 10 (firmware 27.0.1). There is no guarantee that it is free of errors, works with other devices or firmware versions, or that a converted device will keep working in the long run. Liability for damage, data loss or defects is excluded to the extent permitted by law (liability for intent, gross negligence and injury to life, body or health remains unaffected).
 - **AI agents don't always behave the same.** The playbooks were written and run through with Claude Code and the models Claude Opus 5.5 and Sonnet 5.5 (as of 12/2026). Other or later models may interpret steps differently. Read what the agent proposes before you confirm anything.
 
+## License
+[0BSD](LICENSE) (Zero-Clause BSD): do whatever you want with it, no attribution required. The voice clips in `src/internal/announce/clips` were generated with the Piper voice "Thorsten", which is released as CC0.
+
 ## Why this project exists
 I paid €349 for the SoundTouch 20 and €99 for the SoundTouch 10. Technically both work perfectly, but after Bose shut down its servers in May 2026 and shipped its last update, the preset buttons and the app were no longer usable. I found that a shame for devices in this price range.
 
