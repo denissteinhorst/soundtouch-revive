@@ -94,9 +94,10 @@ Legende wie oben. Ablauf: [`DREHBUCH-ST10.md`](DREHBUCH-ST10.md), Befunde: [`res
 | S12 | LEDs mit `ledfix`: links orange (Standby gedimmt), rechts orange nur bei Radio, BT/AUX unverändert | ✅ 👤 |
 | S13 | `ledfix`-Schutz vor Startschleifen (Neustart vor der Bestätigung → nächster Start ohne `ledfix`) | ✅ 🤖 (ungewollt ausgelöst, verhielt sich wie vorgesehen) |
 | S14 | Neustarts per `reboot` (über 10×): Dienste, Mounts, `ledfix`, Presets | ✅ 🤖 |
-| S15 | Ein/Aus direkt nach einer Ansage → zuletzt gespielter Sender (statt Stille) | ✅ 🤖 Unit-Test, ⏳ am Gerät nicht gezielt nachgeprüft |
-| S16 | Stromtrennung (Netzstecker) mit Vollinstallation | ⏳ |
-| S17 | Notschalter per OTG-Stick mit `strev_aus` | ⏳ |
-| S18 | WLAN anlegen/entfernen über die Weboberfläche (über USB) | ⏳ |
-| S19 | Isolationsmitschnitt (der Rechner war nicht im selben WLAN) | ⏳ Sperrliste geprüft: alle 18 Cloud-Namen der ST10-Programme stehen in `src/device/hosts` |
+| S15 | Ein/Aus direkt nach einer Ansage → zuletzt gespielter Sender (statt Stille) | ✅ 👤 🤖 (Log `station: Ansage vorbei, setze mit Taste 1 fort`) |
+| S16 | Stromtrennung (Netzstecker) mit Vollinstallation | ✅ 👤 🤖 Dienste, Mounts, SSH nur USB, `ledfix` bestätigt, WLAN, Radioquelle bereit. Beobachtung: Nach dem Kaltstart leuchtete die BT-LED bis zum ersten Tastendruck (Ausgangszustand der LEDs, `Rhino` schaltet sie beim ersten Ereignis aus; `ledfix` fasst Bluetooth nicht an) |
+| S17 | Notschalter per OTG-Stick mit `strev_aus` | ✅ 👤 🤖 Neustart binnen Sekunden, `Notschalter aktiv`, kein `strev`, keine Mounts, Override entfernt, SSH über USB (Stick beim Start erkannt). Rückweg `rm /mnt/nv/strev_aus; reboot` → alles wieder aktiv |
+| S18 | WLAN anlegen über die Weboberfläche (über USB) | ✅ 👤 🤖 „Verbindung erfolgreich getestet“ nach 8 s, Oberfläche über USB durchgehend erreichbar, danach alle Firewall-Regeln vollständig. Entfernen über die Oberfläche nicht geprüft |
+| S19 | Isolation | ✅ 🤖 auf dem Gerät gemessen (18 min mit Radio, Ansage, Tasten): einzige Verbindung nach außen zum Sender (443), `DROP`-Zähler 0, Sperrliste deckt alle 18 Cloud-Namen ab. DNS-Mitschnitt nicht möglich (Rechner nicht im selben WLAN) |
 | S20 | Fernbedienung | ⏳ (keine vorhanden) |
+| S21 | Beobachtung: Lauter + Leiser einmal erst beim zweiten Versuch erkannt | Ursache nicht mehr nachvollziehbar (Syslog-Puffer nach der Ansage überschrieben). Falls häufiger: Zeitfenster von 600 ms vergrößern |

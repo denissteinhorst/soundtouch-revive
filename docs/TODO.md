@@ -41,11 +41,12 @@ Reihenfolge der Display-Arbeiten nach Vorgabe des Nutzers: **1. Boot-Bildschirm 
 ## SoundTouch 10 (Stand 05.12.2026)
 | # | Aufgabe | Stand / Hinweise |
 |---|---|---|
-| S10-1 | Stromtrennung mit Vollinstallation testen | offen (bisher nur `reboot`) |
-| S10-2 | Notschalter per OTG-Stick mit `strev_aus` testen, Rückweg dokumentiert im ST10-Drehbuch 10.7 | offen |
-| S10-3 | WLAN-Test über die Weboberfläche (ohne `eth0`, über USB) | offen; Code überspringt den LAN-Teil automatisch |
-| S10-4 | Isolationsmitschnitt (Rechner im selben WLAN oder Mitschnitt auf dem Gerät) | offen |
-| S10-5 | Ein/Aus direkt nach einer Ansage am Gerät nachprüfen | offen (Unit-Test grün) |
+| S10-1 | Stromtrennung mit Vollinstallation testen | ✅ 05.12.2026 |
+| S10-2 | Notschalter per OTG-Stick mit `strev_aus` testen | ✅ 05.12.2026 |
+| S10-3 | WLAN-Test über die Weboberfläche (ohne `eth0`, über USB) | ✅ Anlegen; Entfernen über die Oberfläche offen |
+| S10-4 | Isolation | ✅ auf dem Gerät (Verbindungen, DROP-Zähler); DNS-Mitschnitt offen |
+| S10-5 | Ein/Aus direkt nach einer Ansage am Gerät nachprüfen | ✅ |
 | S10-6 | Mac als Rechner für den ST10 (USB-Netz CDC-ECM/RNDIS) | ungetestet |
 | S10-7 | LED-Farben (weiß ist hardwareseitig kaum sichtbar, daher orange) bei Bedarf anders belegen, Werkzeug: `/var/volatile/strev/ledfix.conf` | Idee |
-
+| S10-8 | Lauter + Leiser wurde einmal erst beim zweiten Versuch erkannt | beobachten; ggf. Zeitfenster vergrößern |
+| S10-9 | BT-LED nach Kaltstart an bis zum ersten Tastendruck | beobachten (vermutlich Bose-Ausgangszustand) |
