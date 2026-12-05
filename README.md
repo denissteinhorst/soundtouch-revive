@@ -10,14 +10,29 @@ Bringt die **6 Preset-Tasten** eines Bose SoundTouch nach der Abschaltung der Bo
 
 | Gerät | Drehbuch | Stand |
 |---|---|---|
-| **SoundTouch 20** (Serie I/II, mit Display und LAN-Buchse) | [`docs/DREHBUCH-LLM.md`](docs/DREHBUCH-LLM.md) | vollständig getestet (Firmware 27.0.1, Mac) |
+| **SoundTouch 20** (Serie I/II, mit Display und LAN-Buchse) | [`docs/DREHBUCH-ST20.md`](docs/DREHBUCH-ST20.md) | vollständig getestet (Firmware 27.0.1, Mac) |
 | **SoundTouch 10** (ohne Display, ohne LAN, Micro-USB „Service“) | [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md) | getestet (Firmware 27.0.1, Linux) |
 | SoundTouch 30/300 | wie ST20, Hinweise in Abschnitt 12 des ST20-Drehbuchs | ungetestet |
 
 ### So fängst du an
 1. Repo klonen und den Ordner in Claude Code öffnen (Desktop-App oder Terminal).
-2. Dem Agenten sagen, z. B.: *„Lies `docs/DREHBUCH-ST10.md` und bau mein SoundTouch 10 um.“* (bzw. `docs/DREHBUCH-LLM.md` für den SoundTouch 20).
+2. Dem Agenten sagen: *„Ich möchte meinen SoundTouch umbauen.“* Claude Code liest beim Öffnen automatisch [`CLAUDE.md`](CLAUDE.md) (andere Agenten [`AGENTS.md`](AGENTS.md)) und landet beim Einstieg **[`START-HIER.md`](START-HIER.md)**. Der Agent fragt dann, ob es ein SoundTouch 20 oder 10 ist, und liest nur das passende Drehbuch.
 3. Den Anweisungen folgen. Der Agent fragt nach jedem Handgriff, was du siehst, und macht erst dann weiter. Rechne mit 1–3 Stunden.
+
+Fragen zum Projekt? Richte deinen KI-Agenten auf dieses Repo und frag ihn, die Antworten stehen in den Dokumenten.
+
+## So sieht es aus
+Die Weboberfläche, mit erfundenen Beispieldaten (erzeugt mit `scripts/screenshots.sh`, ohne Gerät):
+
+| Anmelden (SoundTouch 20) | Anmelden (SoundTouch 10) |
+|---|---|
+| ![Anmeldung SoundTouch 20](docs/screenshots/st20-anmelden.png) | ![Anmeldung SoundTouch 10](docs/screenshots/st10-anmelden.png) |
+
+| Sender und Netzwerk (SoundTouch 20) | Auf dem Handy |
+|---|---|
+| ![Einstellungen SoundTouch 20](docs/screenshots/st20-einstellungen.png) | ![Einstellungen auf dem Handy](docs/screenshots/st20-handy.png) |
+
+Die Variante für den SoundTouch 10 (USB statt LAN): [`docs/screenshots/st10-einstellungen.png`](docs/screenshots/st10-einstellungen.png).
 
 ## Was du brauchst
 
@@ -62,7 +77,7 @@ Bringt die **6 Preset-Tasten** eines Bose SoundTouch nach der Abschaltung der Bo
 Offene Punkte: [`docs/TODO.md`](docs/TODO.md) · Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Sender und Tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Testprotokoll: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md) · ST10-Befunde: [`research/05-soundtouch10.md`](research/05-soundtouch10.md)
 
 ## Installation (Kurzfassung SoundTouch 20)
-Ausführlich mit allen Prüfpunkten steht es im [Drehbuch](docs/DREHBUCH-LLM.md). Den SoundTouch 10 beschreibt [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md).
+Ausführlich mit allen Prüfpunkten steht es im [Drehbuch](docs/DREHBUCH-ST20.md). Den SoundTouch 10 beschreibt [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md).
 1. Wartungs-Stick erstellen: `sudo bash scripts/prepare-usb-stick.sh diskN` (MBR, FAT32, Boot-Flag, leere Datei `remote_services`).
 2. Stick in die USB-A-Buchse des SoundTouch, LAN-Kabel an den Mac, macOS-Internetfreigabe einschalten, Gerät stromlos neu starten.
 3. IP finden und in `scripts/ssh_config` eintragen (`HostName`). Prüfen mit `ssh -F scripts/ssh_config soundtouch id`.
@@ -126,9 +141,25 @@ Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](d
 
 ## Projektstruktur
 ```
-src/        Go-Quellcode (strev) und Gerätedateien (src/device, ST10: src/device/ledfix)
+START-HIER.md  Einstieg (Gerät wählen); CLAUDE.md/AGENTS.md verweisen KI-Agenten dorthin
+src/        Go-Quellcode (strev, strev-demo für Screenshots) und Gerätedateien (src/device, ST10: src/device/ledfix)
 scripts/    prepare-usb-stick, backup, build, install, uninstall, restore-nv, passwort-neu, status, display, test-web, capture, askpass, sprachschnipsel
-docs/       Drehbücher (ST20, ST10), Architektur, Backup, Restore, Streams, Testprotokoll, Plan
+docs/       Drehbücher (ST20, ST10), Screenshots, Architektur, Backup, Restore, Streams, Testprotokoll, Plan
 research/   Recherche, Geräteanalyse, Machbarkeitstest, SoundTouch-10-Befunde
 backup/     Geräte-Backups (nicht im Git)
 ```
+
+## Haftungsausschluss
+- **Keine Verbindung zu Bose.** Dieses Projekt ist privat und unabhängig. Es steht in keiner Verbindung zur Bose Corporation, wird von ihr weder unterstützt noch geprüft. „Bose“ und „SoundTouch“ sind Marken ihrer Inhaber und werden hier nur verwendet, um die Geräte zu bezeichnen.
+- **Keine Bose-Software im Repo.** Das Repo enthält keine Firmware, keine Programme und keine Schlüssel von Bose. Die Firmware auf dem Gerät wird nicht verändert und nicht weitergegeben. soundtouch-revive legt eigene Dateien auf der beschreibbaren Partition des eigenen Geräts ab und nutzt die Zugänge, die die Firmware selbst anbietet. Ziel ist allein, das eigene Gerät nach dem Ende der Cloud-Dienste weiter privat nutzen zu können. Rechte Dritter sollen nicht verletzt und niemandem soll geschadet werden.
+- **Nutzung auf eigenes Risiko.** Wer das Drehbuch anwendet, ist für sein Gerät selbst verantwortlich. Ein Eingriff kann das Gerät unbrauchbar machen, Garantie- oder Gewährleistungsansprüche gegenüber Dritten berühren und Daten auf dem Gerät verändern. Das Drehbuch sieht deshalb vor jeder Änderung ein vollständiges Backup und einen Rückweg vor.
+- **Keine Gewähr, keine Haftung.** Die Inhalte sind nach bestem Wissen und Gewissen erstellt und an je einem SoundTouch 20 und SoundTouch 10 (Firmware 27.0.1) getestet. Es gibt keine Zusage, dass sie fehlerfrei sind, mit anderen Geräten oder Firmware-Ständen funktionieren oder dass ein umgebautes Gerät dauerhaft funktioniert. Eine Haftung für Schäden, Datenverlust oder Defekte ist ausgeschlossen, soweit das gesetzlich zulässig ist (unberührt bleibt die Haftung für Vorsatz, grobe Fahrlässigkeit und Schäden an Leben, Körper oder Gesundheit).
+- **KI-Agenten verhalten sich nicht immer gleich.** Das Drehbuch wurde mit Claude Code und den Modellen Claude Opus 5.5 und Sonnet 5.5 erstellt und durchgespielt (Stand 12/2026). Andere oder spätere Modelle können Schritte anders auslegen. Lies mit, was der Agent vorschlägt, bevor du etwas bestätigst.
+
+## Warum es dieses Projekt gibt
+Ich habe für den SoundTouch 20 349 € und für den SoundTouch 10 99 € bezahlt. Technisch funktionieren beide einwandfrei, durch die Abschaltung der Bose-Server im Mai 2026 und das letzte Update waren die Preset-Tasten und die App aber nicht mehr nutzbar. Das fand ich schade, für Geräte in diesem Preisbereich.
+
+Wenn der Hersteller ein Gerät nicht mehr unterstützt, kümmere ich mich eben selbst darum. Mit diesem Repo nutze ich beide Geräte privat weiter, ohne von Servern oder Diensten Dritter abzuhängen. Seit vielen Wochen laufen sie bei mir fast täglich, bisher ohne Fehler oder Ausfälle (Stand 12/2026). Die Software ist bewusst klein gehalten: wenig Speicher und Rechenzeit, keine Verbindungen außer zu den gewählten Radiosendern und den Zeitservern der PTB, und nichts, was sie nicht tun soll.
+
+Ob man so etwas mit seinem Gerät macht, muss jeder selbst entscheiden.
+

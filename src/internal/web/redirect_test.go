@@ -8,8 +8,8 @@ import (
 func TestRedirectHTTPS(t *testing.T) {
 	h := RedirectHTTPS()
 	for host, want := range map[string]string{
-		"192.168.0.42":       "https://192.168.0.42/",
-		"192.168.0.42:8088":  "https://192.168.0.42/",
+		"192.168.0.42":        "https://192.168.0.42/",
+		"192.168.0.42:8088":   "https://192.168.0.42/",
 		"soundtouch-10.local": "https://soundtouch-10.local/",
 		"[fe80::1]:80":        "https://[fe80::1]/",
 		"evil.example/x?y=1":  "",

@@ -46,6 +46,8 @@ type Server struct {
 	Sessions  *auth.Sessions
 	Limiter   *auth.Limiter
 	Version   string
+	// USB: Gerät ohne Display und LAN (SoundTouch 10): Passwort wird vorgelesen statt angezeigt
+	USB bool
 
 	tmpl    *template.Template
 	loginMu sync.Mutex
@@ -240,7 +242,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, msg string)
 	}
 	setCookie(w, cookiePre, pre, 1800)
 	_, err := os.Stat(s.AuthPath)
-	s.render(w, "login.html", map[string]any{"CSRF": pre, "Error": msg, "NoPassword": err != nil})
+	s.render(w, "login.html", map[string]any{"CSRF": pre, "Error": msg, "NoPassword": err != nil, "USB": s.USB})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {

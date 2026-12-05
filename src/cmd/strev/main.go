@@ -205,6 +205,9 @@ func runWeb(args []string) {
 		log.Fatalf("web: %v", err)
 	}
 	s.Sessions.Idle = *idle
+	if _, err := net.InterfaceByName("eth0"); err != nil {
+		s.USB = true // SoundTouch 10: Login-Seite erklärt die Sprachansage statt des Displays
+	}
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,

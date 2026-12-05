@@ -10,13 +10,13 @@
     <p class="eyebrow">Gerätezugang</p>
     <h1 id="login-title">Anmelden</h1>
     {{if .NoPassword}}
-    <p class="form-message" role="alert">Noch kein Sitzungspasswort vorhanden. Es wird nach dem Start des Geräts im Display angezeigt.</p>
+    <p class="form-message" role="alert">Noch kein Sitzungspasswort vorhanden. {{if .USB}}Es entsteht beim Start des Geräts und wird mit Lauter + Leiser im Standby vorgelesen.{{else}}Es wird nach dem Start des Geräts im Display angezeigt.{{end}}</p>
     {{else}}
-    <p class="login-intro">Das achtstellige Sitzungspasswort steht nach jedem Start 30 Sekunden lang im Display des Lautsprechers und gilt bis zum nächsten Neustart. Verpasst? Gerät in den Standby bringen und <strong>Lauter + Leiser gleichzeitig</strong> kurz drücken, dann wird der Zugangscode erneut angezeigt.</p>
+    {{if .USB}}<p class="login-intro">Das achtstellige Sitzungspasswort gilt bis zum nächsten Neustart. Gerät in den Standby bringen und <strong>Lauter + Leiser gleichzeitig</strong> kurz drücken: Der Lautsprecher liest Adresse und Passwort vor (zweimal, dafür muss er im WLAN sein).</p>{{else}}<p class="login-intro">Das achtstellige Sitzungspasswort steht nach jedem Start 30 Sekunden lang im Display des Lautsprechers und gilt bis zum nächsten Neustart. Verpasst? Gerät in den Standby bringen und <strong>Lauter + Leiser gleichzeitig</strong> kurz drücken, dann wird der Zugangscode erneut angezeigt.</p>{{end}}
     <form method="post" action="/login" id="login" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <fieldset>
-        <legend>Passwort aus dem Display</legend>
+        <legend>{{if .USB}}Vorgelesenes Passwort{{else}}Passwort aus dem Display{{end}}</legend>
         <div class="code-entry{{if .Error}} has-error{{end}}" role="group" aria-label="Passwort, 8 Ziffern">
           <div class="code-group">
             <input id="d1" name="d1" class="code-digit" inputmode="numeric" pattern="[0-9]" maxlength="1" autocomplete="one-time-code" required autofocus aria-label="Ziffer 1 von 8">

@@ -1,4 +1,4 @@
-> **Hinweis:** Dies ist die Anleitung aus Runde 1 für das Referenzgerät. Die vollständige, allgemeine Schritt-für-Schritt-Anleitung (auch für andere Nutzer und LLM-Assistenten) steht in [`DREHBUCH-LLM.md`](DREHBUCH-LLM.md).
+> **Hinweis:** Dies ist die Anleitung aus Runde 1 für das Referenzgerät. Die vollständige, allgemeine Schritt-für-Schritt-Anleitung (auch für andere Nutzer und LLM-Assistenten) steht in [`DREHBUCH-ST20.md`](DREHBUCH-ST20.md).
 
 # Anleitung: Verbindung Mac ↔ SoundTouch 30 herstellen
 

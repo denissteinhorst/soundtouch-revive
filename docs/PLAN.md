@@ -608,7 +608,7 @@ Wie in der Projektvorgabe (PLAN.md aktualisieren, committen, `osascript`-Mitteil
 - SSH nur mit Stick
 - Notschalter
 
-Dokumentation: README, `docs/ARCHITEKTUR.md`, `docs/STREAMS.md`, `docs/TESTPROTOKOLL.md`, `docs/RESTORE.md`, `docs/BACKUP.md`, **`docs/DREHBUCH-LLM.md`** (vollständige Anleitung für andere Nutzer und ihre LLMs).
+Dokumentation: README, `docs/ARCHITEKTUR.md`, `docs/STREAMS.md`, `docs/TESTPROTOKOLL.md`, `docs/RESTORE.md`, `docs/BACKUP.md`, **`docs/DREHBUCH-ST20.md`** (vollständige Anleitung für andere Nutzer und ihre LLMs).
 
 **Befunde während der Umsetzung:**
 - Bei gestecktem LAN speichert die Firmware keine WLAN-Profile (`ADD_PROFILE_ETHERNET_PLUGGED_IN`), und NetManager schaltet ein abgeschaltetes eth0 nach ≈2 s selbst wieder ein → core hält eth0 während des Tests im 300-ms-Takt aus (getestet ✅).

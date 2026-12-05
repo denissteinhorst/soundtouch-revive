@@ -1,4 +1,4 @@
-# Drehbuch: Bose-SoundTouch-Presets lokal wiederbeleben
+# Drehbuch SoundTouch 20: Presets lokal wiederbeleben
 
 Dieses Drehbuch ist für einen **LLM-Assistenten mit Terminalzugriff** (z. B. Claude Code) gedacht, der einen Menschen vollständig durch die Einrichtung führt. Ein Mensch kann es genauso gut selbst abarbeiten. Alle Entscheidungen sind getroffen, alle Befehle stehen fest. Der Assistent stellt **keine Rückfragen**. Er erklärt die physischen Handgriffe, wartet auf die Bestätigung und prüft das Ergebnis selbst.
 

@@ -1,6 +1,6 @@
 # Drehbuch: Bose SoundTouch 10 lokal wiederbeleben
 
-Dieses Drehbuch ist für einen **LLM-Assistenten mit Terminalzugriff** (z. B. Claude Code) gedacht, der einen Menschen durch den Umbau eines **SoundTouch 10** führt. Ein Mensch kann es genauso gut selbst abarbeiten. Es ergänzt das Drehbuch für den SoundTouch 20 ([`DREHBUCH-LLM.md`](DREHBUCH-LLM.md)) und verweist dorthin, wo der Ablauf gleich ist. Befunde und Hintergründe zum ST10: [`research/05-soundtouch10.md`](../research/05-soundtouch10.md).
+Dieses Drehbuch ist für einen **LLM-Assistenten mit Terminalzugriff** (z. B. Claude Code) gedacht, der einen Menschen durch den Umbau eines **SoundTouch 10** führt. Ein Mensch kann es genauso gut selbst abarbeiten. Es ergänzt das Drehbuch für den SoundTouch 20 ([`DREHBUCH-ST20.md`](DREHBUCH-ST20.md)) und verweist dorthin, wo der Ablauf gleich ist. Befunde und Hintergründe zum ST10: [`research/05-soundtouch10.md`](../research/05-soundtouch10.md).
 
 **Ergebnis:** Die 6 Preset-Tasten (Gerät und Fernbedienung) spielen frei wählbare Internetradio-Sender. Eine HTTPS-Oberfläche (Deutsch) für Sender und WLAN, erreichbar über WLAN und über das USB-Kabel. Lauter + Leiser im Standby liest Adresse und Passwort vor. LEDs: links orange = WLAN verbunden (Standby gedimmt), rechts orange = Radio läuft. Bluetooth, AUX, Fernbedienung bleiben erhalten. Das Gerät ist vom Internet isoliert, bis auf die Radiosender und die PTB-Zeitserver.
 
@@ -17,7 +17,7 @@ Dieses Drehbuch ist für einen **LLM-Assistenten mit Terminalzugriff** (z. B. Cl
 
 ## 0. Regeln für den Assistenten (verbindlich)
 
-Es gelten alle Regeln aus Abschnitt 0 von [`DREHBUCH-LLM.md`](DREHBUCH-LLM.md) (Deutsch, ein physischer Schritt pro Nachricht, erst prüfen dann weiter, hartes Backup-Gate, nie Port 17000/TAP-Konsole, nie `rw`-Remount, `nandwrite`, `flash_erase`, Factory Reset, keine Dateien in `/mnt/nv` außerhalb von `strev` löschen). Zusätzlich:
+Es gelten alle Regeln aus Abschnitt 0 von [`DREHBUCH-ST20.md`](DREHBUCH-ST20.md) (Deutsch, ein physischer Schritt pro Nachricht, erst prüfen dann weiter, hartes Backup-Gate, nie Port 17000/TAP-Konsole, nie `rw`-Remount, `nandwrite`, `flash_erase`, Factory Reset, keine Dateien in `/mnt/nv` außerhalb von `strev` löschen). Zusätzlich:
 
 1. **Alle Skripte mit `STREV_HOST=soundtouch10`** aufrufen (`export STREV_HOST=soundtouch10` zu Beginn). Ohne die Variable sprechen sie den ST20-Eintrag in `scripts/ssh_config` an.
 2. **Nie zweimal kurz hintereinander neu starten**, während `ledfix` aktiv ist: Nach jedem Start erst die Zeile `Wächter: ledfix aktiv und bestätigt` in `/var/volatile/strev/boot.log` abwarten (etwa 90 s). Sonst greift der Schutz vor Startschleifen und `ledfix` bleibt beim nächsten Start aus (Fall F10).

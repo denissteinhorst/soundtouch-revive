@@ -44,7 +44,7 @@
         <p class="eyebrow">Tasten 1–6</p>
         <h2 id="sender-title">Sender auf den Tasten</h2>
       </div>
-      <p>Der Name erscheint im Display (max. 32 Zeichen), die Stream-URL ist die direkte Adresse des Senders (http/https, MP3 oder AAC). „Stream testen“ prüft Erreichbarkeit, Format und Verschlüsselung, ohne zu speichern.</p>
+      <p>{{if $.USB}}Der Name dient der Übersicht (max. 32 Zeichen){{else}}Der Name erscheint im Display (max. 32 Zeichen){{end}}, die Stream-URL ist die direkte Adresse des Senders (http/https, MP3 oder AAC). „Stream testen“ prüft Erreichbarkeit, Format und Verschlüsselung, ohne zu speichern.</p>
     </div>
 
     <form method="post" action="/presets" id="presets" autocomplete="off">
@@ -163,7 +163,7 @@
           <form method="post" action="/wlan/forget" class="saved-all"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="all" value="1">{{if .AllPending}}<input type="hidden" name="undo" value="1"><button class="link-button" type="submit">Alle Vormerkungen aufheben</button>{{else}}<button class="link-button danger" type="submit">Alle entfernen</button>{{end}}</form>
           <p class="aside-hint">Entfernen wird erst mit „Übernehmen &amp; neu starten“ in der Leiste unten wirksam, dafür startet das Gerät neu.{{if .AllPending}} <strong>Ohne gespeichertes WLAN ist das Gerät nur noch per {{if $.USB}}USB{{else}}LAN{{end}}-Kabel erreichbar.</strong>{{end}}</p>{{else if .ProfilesError}}<p class="muted-note">{{.ProfilesError}}</p>{{end}}
           <p class="aside-hint">{{if $.USB}}Das Gerät{{else}}Ohne LAN-Kabel{{end}} verbindet sich {{if not $.USB}}das Gerät {{end}}automatisch mit einem davon. Ein neues WLAN wird nur nach erfolgreichem Test gespeichert.</p></article>
-        <article class="panel tip"><span>i</span><div><h3>Gut zu wissen</h3><p>Die Senderbelegung bleibt beim Wechsel des Netzwerks unverändert. Das Gerät unterstützt nur WLANs im 2,4-GHz-Band.</p></div></article>
+        <article class="panel tip"><span>i</span><div><h3>Gut zu wissen</h3><p>Die Senderbelegung bleibt beim Wechsel des Netzwerks unverändert. {{if $.USB}}Das Gerät unterstützt WLANs im 2,4- und 5-GHz-Band.{{else}}Das Gerät unterstützt nur WLANs im 2,4-GHz-Band.{{end}}</p></div></article>
       </aside>
     </div>
   </section>
