@@ -71,3 +71,32 @@ Anlass: Beim Anlegen eines Hotspot-Profils hing die Seite, danach lief Radio, di
 | Entfernen eines Profils per Datei + Neustart: Profil weg, `wifiProfileCount` sinkt, übrige Profile unverändert | ✅ 🤖 |
 | Entfernen/Alle entfernen/Rückgängig nur vorgemerkt (kein Neustart), „Übernehmen & neu starten“ speichert geänderte Sender mit und startet einmal neu | ✅ 👤 |
 | Unit-Tests: `TestParseProfiles`, `TestRemoveProfile`, `TestWifiForget`, `TestWlanAsync` | ✅ 🤖 |
+
+---
+
+# Testprotokoll SoundTouch 10 (FW 27.0.1, `variant=rhino`, 05.12.2026, Rechner: Linux/Debian 13)
+
+Legende wie oben. Ablauf: [`DREHBUCH-ST10.md`](DREHBUCH-ST10.md), Befunde: [`research/05-soundtouch10.md`](../research/05-soundtouch10.md).
+
+| # | Test | Ergebnis |
+|---|---|---|
+| S1 | USB-Netz über Buchse „Service“ (Rechner `203.0.113.2/30`, Gerät `.1`), `/info` | ✅ 🤖 |
+| S2 | Root-Zugang: Stick per OTG 60 s, abziehen, Kabel an → `sshd` läuft weiter, `uid=0` | ✅ 👤 🤖 |
+| S3 | Backup ohne Stick (SSH-Stream), Prüfsummen Gerät vs. Rechner, 0 Bad Blocks, 0 ECC-Fehler | ✅ 🤖 alle OK |
+| S4 | `install.sh` mit `STREV_HOST=soundtouch10`, Prüfsummen, Neustart, HTTP 200 über USB | ✅ 🤖 |
+| S5 | `sshd` nach dem Neustart nur über `usb0` (INPUT-DROP für 22/23 auf allen anderen Schnittstellen) | ✅ 🤖 |
+| S6 | WLAN über Boses Setup-Seite `http://203.0.113.1/` (ohne Login), danach `LOCAL_INTERNET_RADIO` READY | ✅ 👤 🤖 (5 GHz) |
+| S7 | Lauter + Leiser → Sprachansage Adresse + Passwort, verständlich, danach Standby | ✅ 👤 (auch aus `INVALID_SOURCE`) |
+| S8 | Ansage ohne WLAN | erwartungsgemäß nicht möglich (`UNKNOWN_SOURCE_ERROR`), im Drehbuch berücksichtigt |
+| S9 | `http://<WLAN-IP>/` leitet auf `https://<WLAN-IP>/`, Login-Seite | ✅ 👤 |
+| S10 | Tasten 1–6, Ein/Aus, Lauter/Leiser, Ein/Aus setzt letzten Sender fort | ✅ 👤 🤖 (Log `station: Taste 1…6`) |
+| S11 | Bluetooth und AUX | ✅ 👤 |
+| S12 | LEDs mit `ledfix`: links orange (Standby gedimmt), rechts orange nur bei Radio, BT/AUX unverändert | ✅ 👤 |
+| S13 | `ledfix`-Schutz vor Startschleifen (Neustart vor der Bestätigung → nächster Start ohne `ledfix`) | ✅ 🤖 (ungewollt ausgelöst, verhielt sich wie vorgesehen) |
+| S14 | Neustarts per `reboot` (über 10×): Dienste, Mounts, `ledfix`, Presets | ✅ 🤖 |
+| S15 | Ein/Aus direkt nach einer Ansage → zuletzt gespielter Sender (statt Stille) | ✅ 🤖 Unit-Test, ⏳ am Gerät nicht gezielt nachgeprüft |
+| S16 | Stromtrennung (Netzstecker) mit Vollinstallation | ⏳ |
+| S17 | Notschalter per OTG-Stick mit `strev_aus` | ⏳ |
+| S18 | WLAN anlegen/entfernen über die Weboberfläche (über USB) | ⏳ |
+| S19 | Isolationsmitschnitt (der Rechner war nicht im selben WLAN) | ⏳ Sperrliste geprüft: alle 18 Cloud-Namen der ST10-Programme stehen in `src/device/hosts` |
+| S20 | Fernbedienung | ⏳ (keine vorhanden) |

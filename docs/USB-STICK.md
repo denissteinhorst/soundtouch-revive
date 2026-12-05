@@ -50,6 +50,7 @@ sudo mount /dev/sdX1 /mnt && sudo touch /mnt/remote_services && sudo umount /mnt
 
 ## Benutzen
 - **Wartung:** Stick in die USB-A-Buchse stecken. Nach Sekunden (im Betrieb) bzw. nach dem Booten ist SSH erreichbar: `ssh -F scripts/ssh_config soundtouch` (ohne Passwort, ggf. Enter drücken). Nach der Wartung den Stick abziehen, SSH ist dann binnen 30 s aus.
+- **SoundTouch 10:** Der Stick wird nur **einmal kurz** per OTG-Adapter in die Buchse „Service“ gesteckt (60 s), danach wieder das USB-Kabel. `sshd` läuft weiter, nach der Installation startet `strev` es selbst (nur über USB erreichbar). Siehe [`DREHBUCH-ST10.md`](DREHBUCH-ST10.md), Abschnitt 4.
 - **Notschalter:** Notschalter-Stick einstecken (auch im Betrieb). Das Gerät startet binnen 5 s neu und läuft im Originalzustand ohne soundtouch-revive. Zurücknehmen per SSH: `rm /mnt/nv/strev_aus /media/sda1/strev_aus; reboot`.
 - Der Stick enthält **keine Geheimnisse**. Er ist trotzdem ein „Generalschlüssel“ für das Gerät: Wer ihn einstecken kann, hat Root-Zugang. Deshalb aufbewahren wie einen Haustürschlüssel.
 

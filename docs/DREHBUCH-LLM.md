@@ -2,6 +2,8 @@
 
 Dieses Drehbuch ist für einen **LLM-Assistenten mit Terminalzugriff** (z. B. Claude Code) gedacht, der einen Menschen vollständig durch die Einrichtung führt. Ein Mensch kann es genauso gut selbst abarbeiten. Alle Entscheidungen sind getroffen, alle Befehle stehen fest. Der Assistent stellt **keine Rückfragen**. Er erklärt die physischen Handgriffe, wartet auf die Bestätigung und prüft das Ergebnis selbst.
 
+> **SoundTouch 10** (ohne Display und LAN-Buchse): eigenes Drehbuch [`DREHBUCH-ST10.md`](DREHBUCH-ST10.md). Dieses Drehbuch gilt für SoundTouch 20 (und, ungetestet, 30/300).
+
 Ergebnis: Die 6 Preset-Tasten (Gerät und Fernbedienung) spielen frei wählbare Internetradio-Sender, im Display steht der Sendername. Eine HTTPS-Oberfläche (Deutsch) zum Ändern der Sender und für das WLAN. Das Gerät ist vollständig vom Internet isoliert, bis auf die Radiosender und die PTB-Zeitserver. Bluetooth, AUX, AirPlay und die Fernbedienung bleiben erhalten.
 
 ---
@@ -34,8 +36,8 @@ Ergebnis: Die 6 Preset-Tasten (Gerät und Fernbedienung) spielen frei wählbare 
 - Bose SoundTouch mit Netzwerk-Buchse. Getestet ist der **SoundTouch 20** (Firmware 27.0.1). Für SoundTouch 10/30 gelten die Hinweise in Abschnitt 12.
 - USB-Stick (1–256 GB, **alle Daten darauf gehen verloren**).
 - LAN-Kabel.
-- Mac mit Ethernet-Anschluss (eingebaut oder per Adapter).
-- Nur falls die USB-A-Buchse nicht funktioniert oder fehlt (ST10): Micro-USB-OTG-Adapter (Micro-B-Stecker → USB-A-Buchse).
+- Mac mit Ethernet-Anschluss (eingebaut oder per Adapter). Linux geht ebenso (getestet am ST10); die Mac-Befehle zur Internetfreigabe in Abschnitt 3 entfallen dann, Fall A (Router) nutzen.
+- Nur falls die USB-A-Buchse nicht funktioniert: Micro-USB-OTG-Adapter (Micro-B-Stecker → USB-A-Buchse).
 
 **Software auf dem Mac** (der Assistent führt das aus):
 ```
@@ -304,7 +306,7 @@ Nach 90 s ist `scripts/status.sh` wieder vollständig.
 ## 12. Modellhinweise
 - **SoundTouch 20 Serie I/II** (`variant=spotty`): vollständig getestet.
 - **SoundTouch 30** (`mojo`): Es gibt einen Bericht, dass `remote_services` an der USB-A-Buchse unter FW 27.0.6 nicht griff. Dann die OTG-Variante nutzen (Fall C). Ansonsten ist die Architektur gleich.
-- **SoundTouch 10**: hat **keine** USB-A-Buchse → Stick per OTG an Micro-USB. Ein Stereopaar vorher **auflösen** (es gibt einen Bricking-Bericht).
+- **SoundTouch 10**: eigener, getesteter Ablauf in [`DREHBUCH-ST10.md`](DREHBUCH-ST10.md) (USB-Kabel statt LAN, Stick einmal per OTG, Sprachansage statt Display). Ein Stereopaar vorher **auflösen** (es gibt einen Bricking-Bericht).
 - Modelle mit WLAN/BT-Combo-Chip (neuere Generationen) leiten eventuell nur feste Ports weiter. Port 443 ist dann eventuell aus dem LAN nicht erreichbar. In 8.3 prüfen. Ist er nicht erreichbar, nicht weiter installieren und das Problem dokumentieren.
 - `src/device/hosts` stammt aus den Programmen des ST20. Auf anderen Modellen nach der Installation die Sperrliste neu ableiten:
   ```
