@@ -16,7 +16,7 @@ Bringt die **6 Preset-Tasten** eines Bose SoundTouch nach der Abschaltung der Bo
 
 ### So fängst du an
 1. Repo klonen und den Ordner in Claude Code öffnen (Desktop-App oder Terminal).
-2. Dem Agenten sagen: *„Ich möchte meinen SoundTouch umbauen.“* Claude Code liest beim Öffnen automatisch [`CLAUDE.md`](CLAUDE.md) (andere Agenten [`AGENTS.md`](AGENTS.md)) und landet beim Einstieg **[`START-HIER.md`](START-HIER.md)**. Der Agent fragt dann, ob es ein SoundTouch 20 oder 10 ist, und liest nur das passende Drehbuch.
+2. Dem Agenten sagen: *„Ich möchte meinen SoundTouch wiederbeleben.“* Claude Code liest beim Öffnen automatisch [`CLAUDE.md`](CLAUDE.md) (andere Agenten [`AGENTS.md`](AGENTS.md)) und landet beim Einstieg **[`START-HIER.md`](START-HIER.md)**. Der Agent fragt dann, ob es ein SoundTouch 20 oder 10 ist, und liest nur das passende Drehbuch.
 3. Den Anweisungen folgen. Der Agent fragt nach jedem Handgriff, was du siehst, und macht erst dann weiter. Rechne mit 1–3 Stunden.
 
 Fragen zum Projekt? Richte deinen KI-Agenten auf dieses Repo und frag ihn, die Antworten stehen in den Dokumenten.
