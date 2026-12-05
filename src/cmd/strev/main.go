@@ -2,7 +2,7 @@
 //
 //	strev core          BMX/Orion, Stream-Proxy, Preset-Abgleich (root, 127.0.0.1:8181)
 //	strev web           HTTPS-Oberfläche (startet als root, bindet :443, läuft dann als nobody)
-//	strev passwd        neues Sitzungspasswort (Web + SSH) erzeugen und im Display anzeigen (über strev core)
+//	strev passwd        neues Sitzungspasswort erzeugen und im Display anzeigen bzw. vorlesen (über strev core)
 //	strev fingerprint   SHA-256-Fingerabdruck des HTTPS-Zertifikats
 //	strev display …     Text/Bild im Display anzeigen, Snapshot, löschen (über strev core)
 //	strev version
@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"soundtouch-revive/internal/announce"
 	"soundtouch-revive/internal/auth"
 	"soundtouch-revive/internal/bose"
 	"soundtouch-revive/internal/cacerts"
@@ -114,6 +115,19 @@ func runCore(args []string) {
 		}
 	} else {
 		log.Printf("display: kein Framebuffer: %v", err)
+	}
+	// SoundTouch 10: kein LAN-Anschluss, Einrichtung und Wartung über das USB-Kabel
+	if _, err := net.InterfaceByName("eth0"); err != nil {
+		s.USB = true
+		log.Printf("Gerät ohne LAN-Anschluss: Wartung über USB (usb0)")
+	}
+	if s.Display == nil {
+		if v, err := announce.Load(); err != nil {
+			log.Printf("ansage: %v", err)
+		} else {
+			s.Voice = v
+			log.Printf("ansage: Adresse und Passwort werden auf Lauter + Leiser im Standby vorgelesen")
+		}
 	}
 	if err := core.WriteToken(tokenPath, s.Token); err != nil {
 		log.Fatalf("token: %v", err)

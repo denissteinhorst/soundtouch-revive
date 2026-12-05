@@ -50,6 +50,28 @@ Lauter + Leiser gleichzeitig ergibt zwei solche Zeilen in derselben Sekunde (39,
 - `POST :8090/speaker` (Bose-Benachrichtigung) hängt ohne Antwort, die Quelle `NOTIFICATION` ist `UNAVAILABLE` (braucht die Cloud). Diesen Weg nicht nutzen.
 - Machbarer Weg: `strev` spielt Audio bereits als `LOCAL_INTERNET_RADIO` über den eigenen Proxy. Eine Ansage („Adresse 192 Punkt 168 … Passwort 1 2 3 4 – 5 6 7 8“) wird aus vorab erzeugten MP3-Schnipseln (Ziffern 0–9, „Punkt“, „Adresse“, „Passwort“, Pausen) zusammengesetzt und wie ein Sender abgespielt. Die Schnipsel entstehen beim Build auf dem PC (z. B. Piper oder espeak-ng), auf dem Gerät läuft keine TTS-Engine.
 
+## Unterschiede zum ST20 mit Folgen für Code und Skripte
+Diese Punkte gelten **nur für das ST10**. Der ST20-Weg (Drehbuch, `docs/*`) bleibt unverändert und darf nicht angepasst werden, nur ergänzt (Unterscheidung zur Laufzeit, z. B. „`eth0` fehlt“).
+
+| Thema | ST20 | ST10 | Workaround / Umsetzung |
+|---|---|---|---|
+| Wartungszugang | Stick an USB-A, SSH über LAN | Stick nur per OTG, danach kein USB-Netz | Stick einmal stecken, abziehen, Kabel wieder an: `sshd` läuft weiter. Danach startet `strev-boot.sh` `sshd` selbst, Port 22/23 nur auf `usb0` erlaubt |
+| `sshd`-Start | `mount.sh` bei Stick | dasselbe; `/etc/init.d/sshd start` prüft `remote_services_enabled` (`/tmp/remote_services`) | für Dauerbetrieb `/usr/sbin/sshd` direkt starten. Host-Keys liegen im Root-FS (`/etc/ssh`), bleiben also gleich |
+| Wächter in `strev-boot.sh` | beendet `sshd` ohne Stick | würde den Wartungszugang abschießen | Regel modellabhängig machen (ohne `eth0`: `sshd` behalten, nur auf `usb0` erreichbar) |
+| Bose-Firewall | `update_iptables eth0 wlan0` | Prozess läuft als `Firewall -4i wlan0`, kein `eth0` | `strev-fw.sh input` darf nur vorhandene Schnittstellen übergeben (sonst bricht `ip link show eth0` das Bose-Skript ab) |
+| WLAN-Test | schaltet `eth0` ab | kein `eth0`, `usb0` blockiert das Speichern nicht | Code überspringt den LAN-Teil automatisch (`ethDown=false`); Hinweistext „über LAN nicht erreichbar“ passt nicht, eigener Text |
+| Anzeige Adresse/Passwort | Display (`/dev/fb0`) | kein Framebuffer | Sprachansage über `LOCAL_INTERNET_RADIO` (s. o.) |
+| Tastenkombination | `EVT_VOLUME_UP/DOWN >> Standby` | `Rhino` + `url=[volume]` (+1/−1 binnen 600 ms) | `KeyLoop` darf nicht mehr von `Display != nil` abhängen; zweiter Detektor |
+| Backup | Zwischenablage auf dem Stick | kein Stick im Betrieb, nur 20 MB RAM frei | Streaming per SSH, Prüfsummen vom Gerät gegen lokal (Skript-Vorlage im Sitzungsverlauf, kommt als Modus in `scripts/backup.sh`) |
+| Adresse | per DHCP, in `scripts/ssh_config` eintragen | immer `203.0.113.1` über USB | eigener `Host soundtouch10` in `scripts/ssh_config` |
+
+## Arbeitsplatz Linux statt Mac
+- OpenSSH 10.0 kennt `WarnWeakCrypto` nicht → in `scripts/ssh_config` `IgnoreUnknown WarnWeakCrypto` voranstellen (auf dem Mac harmlos).
+- `shasum` fehlt unter Debian ggf. → `sha256sum` verwenden oder beides unterstützen; `sed -i ''` ist Mac-Syntax.
+- Go war auf dem Linux-NUC nicht installiert: Go 1.27.3 (laut `src/go.mod`) nach `~/.local/go` entpackt (Prüfsumme von go.dev geprüft), Aufruf mit `PATH=$HOME/.local/go/bin:$PATH`.
+- Kein TTS/MP3-Werkzeug installiert (kein `espeak-ng`-CLI, `ffmpeg`, `lame`). Die Sprachschnipsel einmal erzeugen und als MP3 ins Repo legen, dann braucht der Build kein TTS.
+- Stick-Prüfung ohne `sudo`: `udisksctl info -b /dev/sda1` (Flags 128 = Boot-Flag), `udisksctl mount`/`unmount`. Am Stick lagen `.fseventsd` und `.Spotlight-V100` vom Mac, entfernt.
+
 ## Noch offen
 - WLAN-Test von `strev` ohne `eth0` (die Bose-Setup-Seite speichert Profile über USB, `usb0` gilt nicht als „wired“: `primaryIsWired="false"`).
 - Sperrliste (`src/device/hosts`) für die ST10-Programme neu ableiten (Drehbuch Abschnitt 12).

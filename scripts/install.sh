@@ -2,15 +2,22 @@
 # Installiert bzw. aktualisiert soundtouch-revive auf dem SoundTouch (idempotent, auch nach Factory Reset).
 # Voraussetzung: SSH-Zugang (Wartungs-Stick mit remote_services gesteckt), Backup unter backup/.
 # Aufruf: scripts/install.sh
-# Danach: Passwort (NNNN-NNNN) steht nach dem Neustart 30 s im Display; es gilt für Web und SSH bis zum nächsten Start.
+# Danach: Passwort (NNNN-NNNN) steht nach dem Neustart 30 s im Display (ST10: Lauter + Leiser im Standby, wird
+# vorgelesen); es gilt für die Weboberfläche bis zum nächsten Start.
+# SoundTouch 10: STREV_HOST=soundtouch10 scripts/install.sh (über das USB-Kabel)
 set -euo pipefail
+: "${STREV_HOST:=soundtouch}"   # Gerät aus scripts/ssh_config: soundtouch (ST20, LAN) oder soundtouch10 (ST10, USB)
 cd "$(dirname "$0")/.."
-S() { ssh -F scripts/ssh_config soundtouch "$@"; }
+S() { ssh -F scripts/ssh_config "$STREV_HOST" "$@"; }
 C() { scp -O -q -F scripts/ssh_config "$@"; }
-HOST=$(ssh -G -F scripts/ssh_config soundtouch | awk '$1=="hostname"{print $2}')
+HOST=$(ssh -G -F scripts/ssh_config "$STREV_HOST" | awk '$1=="hostname"{print $2}')
 
-ls backup/2*/SHA256SUMS >/dev/null 2>&1 || { echo "FEHLER: kein Backup unter backup/ – zuerst scripts/backup.sh"; exit 1; }
-S true || { echo "FEHLER: kein SSH-Zugang (Wartungs-Stick gesteckt?)"; exit 1; }
+S true || { echo "FEHLER: kein SSH-Zugang (Wartungs-Stick gesteckt? ST10: USB-Kabel und STREV_HOST=soundtouch10)"; exit 1; }
+# Hartes Gate: verifiziertes Backup genau dieses Geräts (Geräte-ID aus api-info.xml)
+DEV=$(S 'curl -s -m 10 http://127.0.0.1:8090/info' | grep -o 'deviceID="[0-9A-F]*"' | head -1)
+[[ -n "$DEV" ]] || { echo "FEHLER: Geräte-ID nicht lesbar"; exit 1; }
+grep -l "$DEV" backup/2*/api-info.xml 2>/dev/null | while read -r f; do [[ -f "$(dirname "$f")/SHA256SUMS" ]] && echo ok; done | grep -q ok \
+  || { echo "FEHLER: kein Backup für dieses Gerät ($DEV) unter backup/ – zuerst scripts/backup.sh"; exit 1; }
 scripts/build.sh
 
 echo "--- Originale sichern (einmalig)"
@@ -29,7 +36,7 @@ REMOTE
 
 echo "--- update_iptables aus dem Original erzeugen"
 mkdir -p build/device
-C soundtouch:/mnt/nv/strev/etc/orig/update_iptables build/device/update_iptables.orig
+C "$STREV_HOST":/mnt/nv/strev/etc/orig/update_iptables build/device/update_iptables.orig
 python3 -I - build/device/update_iptables.orig build/device/update_iptables <<'PY'
 import sys
 src, dst = sys.argv[1:]
@@ -48,10 +55,10 @@ echo "--- Dienste anhalten"
 S 'for p in $(pgrep -f "[s]trev-boot.sh"); do kill $p; done; killall strev 2>/dev/null; sleep 1; true'
 
 echo "--- Dateien übertragen"
-C build/strev soundtouch:/mnt/nv/strev/bin/strev.new
-C src/device/strev-boot.sh src/device/strev-fw.sh soundtouch:/mnt/nv/strev/bin/
-C src/device/hosts src/device/ntpservers.txt src/device/OverrideSdkPrivateCfg.xml build/device/update_iptables soundtouch:/mnt/nv/strev/etc/
-C src/device/rc.local soundtouch:/mnt/nv/rc.local.new
+C build/strev "$STREV_HOST":/mnt/nv/strev/bin/strev.new
+C src/device/strev-boot.sh src/device/strev-fw.sh "$STREV_HOST":/mnt/nv/strev/bin/
+C src/device/hosts src/device/ntpservers.txt src/device/OverrideSdkPrivateCfg.xml build/device/update_iptables "$STREV_HOST":/mnt/nv/strev/etc/
+C src/device/rc.local "$STREV_HOST":/mnt/nv/rc.local.new
 S 'set -e; cd /mnt/nv/strev
 mv bin/strev.new bin/strev; mv /mnt/nv/rc.local.new /mnt/nv/rc.local
 rm -f etc/shadow   # SSH ohne Passwort (nur mit Wartungs-Stick), /etc/shadow wird nicht mehr überlagert
@@ -75,5 +82,9 @@ for i in $(seq 1 60); do
 done
 curl -sk -m 5 -o /dev/null -w "Weboberfläche: HTTP %{http_code}\n" "https://$HOST/login"
 echo "Zertifikat (SHA-256): $(echo | openssl s_client -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
-echo "Passwort: steht jetzt 30 s im Display des Lautsprechers (NNNN-NNNN)."
+if S 'test -e /sys/class/net/eth0'; then
+  echo "Passwort: steht jetzt 30 s im Display des Lautsprechers (NNNN-NNNN)."
+else
+  echo "Passwort: im Standby Lauter + Leiser gleichzeitig drücken, das Gerät liest Adresse und Passwort vor."
+fi
 echo "OK: https://$HOST/"

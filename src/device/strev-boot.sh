@@ -43,7 +43,7 @@ respawn() {
 respawn core $S/bin/strev core
 respawn web $S/bin/strev web
 
-# 5. Wächter: stellt alles wieder her, was überschrieben wird; SSH nur mit Wartungs-Stick
+# 5. Wächter: stellt alles wieder her, was überschrieben wird; SSH nur mit Wartungs-Stick (ST10: nur über USB)
 (
   while :; do
     sleep 30
@@ -54,14 +54,21 @@ respawn web $S/bin/strev web
       cp $S/etc/OverrideSdkPrivateCfg.xml /mnt/nv/OverrideSdkPrivateCfg.xml; log "Wächter: Override-XML wiederhergestellt"
     }
     # eth0 nie dauerhaft aus lassen (strev core schaltet es nur während eines WLAN-Tests kurz ab)
-    if ! ip link show eth0 | grep -q "[<,]UP[,>]"; then
+    if [ -e /sys/class/net/eth0 ] && ! ip link show eth0 | grep -q "[<,]UP[,>]"; then
       if [ ! -e $V/wifitest ] || [ -n "$(find $V/wifitest -mmin +3 2>/dev/null)" ]; then
         ip link set eth0 up; rm -f $V/wifitest; log "Wächter: eth0 wieder eingeschaltet"
       fi
     fi
     pidof telnetd >/dev/null && { killall telnetd; log "Wächter: telnetd beendet"; }
-    if [ ! -e /media/sda1/remote_services ] && pidof sshd >/dev/null; then
-      killall sshd; log "Wächter: sshd beendet (kein Wartungs-Stick)"
+    if [ -e /sys/class/net/eth0 ]; then
+      # SoundTouch 20/30: SSH nur mit Wartungs-Stick
+      if [ ! -e /media/sda1/remote_services ] && pidof sshd >/dev/null; then
+        killall sshd; log "Wächter: sshd beendet (kein Wartungs-Stick)"
+      fi
+    else
+      # SoundTouch 10 (kein LAN, Stick und USB-Kabel teilen sich eine Buchse): SSH dauerhaft,
+      # aber nur über das USB-Kabel (usb0), die Firewall sperrt Port 22 auf allen anderen Schnittstellen
+      pidof sshd >/dev/null || { $S/bin/strev-fw.sh check && /usr/sbin/sshd && log "Wächter: sshd gestartet (nur usb0)"; }
     fi
     # Logs im RAM begrenzen
     for f in $V/*.log; do

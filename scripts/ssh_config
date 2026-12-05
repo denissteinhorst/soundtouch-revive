@@ -1,5 +1,11 @@
-# SSH-Konfiguration für den SoundTouch 30 (alter SSH-Server, nur ssh-rsa/ssh-dss)
-# Aufruf: ssh -F scripts/ssh_config soundtouch '<befehl>'
+# SSH-Konfiguration für den SoundTouch (alter SSH-Server, nur ssh-rsa/ssh-dss)
+# Aufruf: ssh -F scripts/ssh_config soundtouch '<befehl>'      (ST20/30, LAN, mit Wartungs-Stick)
+#         ssh -F scripts/ssh_config soundtouch10 '<befehl>'    (ST10, USB-Kabel an der Service-Buchse)
+# Die Skripte wählen das Gerät über STREV_HOST (Standard: soundtouch), z. B. STREV_HOST=soundtouch10 scripts/status.sh
+
+# WarnWeakCrypto kennt erst OpenSSH 10.1+ (Mac), ältere Versionen (z. B. Debian 13) sollen es überspringen
+IgnoreUnknown WarnWeakCrypto
+
 Host soundtouch
   HostName 192.168.2.2
   WarnWeakCrypto no-pq-kex
@@ -8,4 +14,15 @@ Host soundtouch
   PubkeyAcceptedAlgorithms +ssh-rsa
   StrictHostKeyChecking accept-new
   UserKnownHostsFile ~/.ssh/known_hosts_soundtouch
+  ConnectTimeout 10
+
+# SoundTouch 10: kein LAN, das USB-Kabel ist ein Netzwerk mit fester Adresse (Gerät .1, Rechner .2)
+Host soundtouch10
+  HostName 203.0.113.1
+  WarnWeakCrypto no-pq-kex
+  User root
+  HostKeyAlgorithms +ssh-rsa
+  PubkeyAcceptedAlgorithms +ssh-rsa
+  StrictHostKeyChecking accept-new
+  UserKnownHostsFile ~/.ssh/known_hosts_soundtouch10
   ConnectTimeout 10

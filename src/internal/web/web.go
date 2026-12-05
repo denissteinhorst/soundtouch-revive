@@ -582,13 +582,15 @@ func (s *Server) wlanData(r *http.Request, st *pageState) map[string]any {
 			Type, Name, IP, SSID, State string
 		} `json:"interfaces"`
 		Profiles int    `json:"profiles"`
+		USB      bool   `json:"usb"` // Gerät ohne LAN, Wartung über USB (SoundTouch 10)
 		Error    string `json:"error"`
 	}
 	if _, err := s.core(r.Context(), http.MethodGet, "/internal/wifi/status", nil, &ns); err == nil && ns.Error == "" {
+		data["USB"] = ns.USB
 		var views []ifaceView
 		var active *ifaceView
 		for _, i := range ns.Interfaces {
-			if i.Name == "wlan1" {
+			if i.Name == "wlan1" || strings.Contains(i.Name, ":") { // zweite WLAN-Schnittstelle, Aliase (wlan0:avahi)
 				continue
 			}
 			v := ifaceView{IP: i.IP, SSID: i.SSID, Ethernet: i.Type == "ETHERNET_INTERFACE"}

@@ -7,8 +7,9 @@
 #   scripts/display.sh snapshot [ziel.png]          (aktuellen Displayinhalt holen, Standard: display.png)
 #   scripts/display.sh clear
 set -euo pipefail
+: "${STREV_HOST:=soundtouch}"   # Gerät aus scripts/ssh_config: soundtouch (ST20, LAN) oder soundtouch10 (ST10, USB)
 cd "$(dirname "$0")/.."
-S() { ssh -F scripts/ssh_config soundtouch "$@"; }
+S() { ssh -F scripts/ssh_config "$STREV_HOST" "$@"; }
 q() { printf '%q ' "$@"; }
 case "${1:-}" in
   text) shift; S "/mnt/nv/strev/bin/strev display text $(q "$@")" ;;
@@ -17,7 +18,7 @@ case "${1:-}" in
   png)
     shift; args=(); while [[ $# -gt 1 ]]; do args+=("$1"); shift; done
     [[ -f "${1:-}" ]] || { echo "Bild fehlt"; exit 1; }
-    scp -O -q -F scripts/ssh_config "$1" soundtouch:/tmp/strev-display.png
+    scp -O -q -F scripts/ssh_config "$1" "$STREV_HOST":/tmp/strev-display.png
     S "/mnt/nv/strev/bin/strev display png $(q "${args[@]+"${args[@]}"}") /tmp/strev-display.png; rm -f /tmp/strev-display.png" ;;
   snapshot)
     out="${2:-display.png}"

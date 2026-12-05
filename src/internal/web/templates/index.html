@@ -20,7 +20,7 @@
     </div>
     <dl class="hero-facts" aria-label="Geräteübersicht">
       <div><dt>Verbindung</dt><dd>{{with .Active}}<strong>{{.Label}} · {{.IP}}</strong><span>online</span>{{else}}<strong>unbekannt</strong><span class="off">offline</span>{{end}}</dd></div>
-      <div><dt>WLAN-Profile</dt><dd>{{if .NetError}}<strong>–</strong><span class="off">nicht verfügbar</span>{{else}}<strong>{{.Profiles}} gespeichert</strong><span>LAN hat Vorrang</span>{{end}}</dd></div>
+      <div><dt>WLAN-Profile</dt><dd>{{if .NetError}}<strong>–</strong><span class="off">nicht verfügbar</span>{{else}}<strong>{{.Profiles}} gespeichert</strong><span>{{if $.USB}}USB-Kabel für die Einrichtung{{else}}LAN hat Vorrang{{end}}</span>{{end}}</dd></div>
       <div><dt>Sitzung</dt><dd><strong>angemeldet</strong><span>bis dieser Tab geschlossen wird</span></dd></div>
     </dl>
   </section>
@@ -83,7 +83,7 @@
   <section id="netzwerk" class="content-section network-section" aria-labelledby="netzwerk-title">
     <div class="section-heading">
       <div><p class="eyebrow">Verbindung</p><h2 id="netzwerk-title">Netzwerk</h2></div>
-      <p>LAN hat Vorrang. Ohne Kabel verbindet sich das Gerät automatisch mit einem gespeicherten WLAN.</p>
+      <p>{{if $.USB}}Das Gerät verbindet sich automatisch mit einem gespeicherten WLAN. Über das USB-Kabel (https://203.0.113.1) ist es immer erreichbar.{{else}}LAN hat Vorrang. Ohne Kabel verbindet sich das Gerät automatisch mit einem gespeicherten WLAN.{{end}}</p>
     </div>
 
     <div class="network-layout">
@@ -98,14 +98,14 @@
             <dl><div><dt>IP-Adresse</dt><dd>{{or .IP "–"}}</dd></div>{{if not .Ethernet}}<div><dt>WLAN</dt><dd>{{or .SSID "–"}}</dd></div>{{end}}</dl>
           </div>
           {{end}}
-          {{if not .NetError}}<p class="muted-note">{{.Profiles}} WLAN-Profil(e) gespeichert · Steckt ein LAN-Kabel, wird immer LAN verwendet.</p>{{end}}
+          {{if not .NetError}}<p class="muted-note">{{.Profiles}} WLAN-Profil(e) gespeichert{{if not $.USB}} · Steckt ein LAN-Kabel, wird immer LAN verwendet.{{end}}</p>{{end}}
         </article>
 
         {{with .WifiResult}}
         <article class="panel" id="wlan-test">
           <div class="panel-heading"><h3>Letzter WLAN-Test</h3>{{if .Running}}<span class="online-badge pending"><i></i>läuft</span>{{else if .OK}}<span class="online-badge"><i></i>erfolgreich</span>{{else}}<span class="online-badge bad"><i></i>fehlgeschlagen</span>{{end}}</div>
           {{if .Running}}
-          <div class="toast-loading"><span class="spinner" aria-hidden="true"></span><div><strong>Test für „{{.SSID}}“ läuft …</strong><small>Dauert etwa 1–2 Minuten. LAN ist dabei getrennt – diese Seite lädt sich danach automatisch neu.</small></div></div>
+          <div class="toast-loading"><span class="spinner" aria-hidden="true"></span><div><strong>Test für „{{.SSID}}“ läuft …</strong><small>Dauert etwa 1–2 Minuten.{{if not $.USB}} LAN ist dabei getrennt –{{end}} diese Seite lädt sich danach automatisch neu.</small></div></div>
           {{else}}
           <div class="test-result {{if .OK}}ok{{else}}bad{{end}}"><div class="result-title"><span class="result-icon" aria-hidden="true">{{if .OK}}✓{{else}}!{{end}}</span><div><strong>„{{.SSID}}“</strong><small>{{.Message}}</small></div></div></div>
           {{end}}
@@ -151,8 +151,8 @@
                 </div>
               </div>
             </div>
-            <div class="connect-row"><button class="primary-button" type="submit">Verbinden &amp; testen</button><p>Der Test dauert etwa 1–2 Minuten und unterbricht eine laufende Wiedergabe. <strong>LAN ist dabei getrennt</strong>, die Oberfläche ist so lange nicht erreichbar und lädt sich danach selbst neu.</p></div>
-            <details class="technical-note"><summary>Was passiert beim Test?</summary><p>Weil die Bose-Firmware bei gestecktem LAN-Kabel keine WLAN-Profile speichert, wird LAN für den Test kurz abgeschaltet. Die Oberfläche ist dann etwa 1–2 Minuten nicht erreichbar und lädt sich danach selbst neu, sobald das Gerät wieder antwortet. Nur bei Erfolg wird das WLAN gespeichert.</p></details>
+            <div class="connect-row"><button class="primary-button" type="submit">Verbinden &amp; testen</button><p>Der Test dauert etwa 1–2 Minuten und unterbricht eine laufende Wiedergabe.{{if $.USB}} Über das USB-Kabel bleibt die Oberfläche erreichbar.{{else}} <strong>LAN ist dabei getrennt</strong>, die Oberfläche ist so lange nicht erreichbar und lädt sich danach selbst neu.{{end}}</p></div>
+            <details class="technical-note"><summary>Was passiert beim Test?</summary><p>{{if $.USB}}Das Gerät verbindet sich testweise mit dem WLAN. Nur bei Erfolg wird es gespeichert.{{else}}Weil die Bose-Firmware bei gestecktem LAN-Kabel keine WLAN-Profile speichert, wird LAN für den Test kurz abgeschaltet. Die Oberfläche ist dann etwa 1–2 Minuten nicht erreichbar und lädt sich danach selbst neu, sobald das Gerät wieder antwortet. Nur bei Erfolg wird das WLAN gespeichert.{{end}}</p></details>
           </form>
         </article>
       </div>
@@ -161,8 +161,8 @@
         <article class="panel" id="wlan-gespeichert"><h3>Gespeicherte WLANs</h3><p class="saved-count">{{if .SavedProfiles}}{{len .SavedProfiles}}{{else if .NetError}}–{{else}}{{.Profiles}}{{end}}</p>
           {{if .SavedProfiles}}<ul class="saved-list">{{range .SavedProfiles}}<li{{if .Pending}} class="pending"{{end}}><span class="wifi-name"><strong>{{.SSID}}</strong><small>{{if .Pending}}wird beim Neustart entfernt{{else}}{{secLabel .Security}}{{end}}</small></span><form method="post" action="/wlan/forget"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ssid" value="{{.SSID}}">{{if .Pending}}<input type="hidden" name="undo" value="1"><button class="link-button" type="submit" aria-label="Entfernen von „{{.SSID}}“ rückgängig machen">Rückgängig</button>{{else}}<button class="link-button danger" type="submit" aria-label="„{{.SSID}}“ zum Entfernen vormerken">Entfernen</button>{{end}}</form></li>{{end}}</ul>
           <form method="post" action="/wlan/forget" class="saved-all"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="all" value="1">{{if .AllPending}}<input type="hidden" name="undo" value="1"><button class="link-button" type="submit">Alle Vormerkungen aufheben</button>{{else}}<button class="link-button danger" type="submit">Alle entfernen</button>{{end}}</form>
-          <p class="aside-hint">Entfernen wird erst mit „Übernehmen &amp; neu starten“ in der Leiste unten wirksam, dafür startet das Gerät neu.{{if .AllPending}} <strong>Ohne gespeichertes WLAN ist das Gerät nur noch per LAN-Kabel erreichbar.</strong>{{end}}</p>{{else if .ProfilesError}}<p class="muted-note">{{.ProfilesError}}</p>{{end}}
-          <p class="aside-hint">Ohne LAN-Kabel verbindet sich das Gerät automatisch mit einem davon. Ein neues WLAN wird nur nach erfolgreichem Test gespeichert.</p></article>
+          <p class="aside-hint">Entfernen wird erst mit „Übernehmen &amp; neu starten“ in der Leiste unten wirksam, dafür startet das Gerät neu.{{if .AllPending}} <strong>Ohne gespeichertes WLAN ist das Gerät nur noch per {{if $.USB}}USB{{else}}LAN{{end}}-Kabel erreichbar.</strong>{{end}}</p>{{else if .ProfilesError}}<p class="muted-note">{{.ProfilesError}}</p>{{end}}
+          <p class="aside-hint">{{if $.USB}}Das Gerät{{else}}Ohne LAN-Kabel{{end}} verbindet sich {{if not $.USB}}das Gerät {{end}}automatisch mit einem davon. Ein neues WLAN wird nur nach erfolgreichem Test gespeichert.</p></article>
         <article class="panel tip"><span>i</span><div><h3>Gut zu wissen</h3><p>Die Senderbelegung bleibt beim Wechsel des Netzwerks unverändert. Das Gerät unterstützt nur WLANs im 2,4-GHz-Band.</p></div></article>
       </aside>
     </div>

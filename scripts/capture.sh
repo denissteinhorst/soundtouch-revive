@@ -1,9 +1,10 @@
 #!/bin/bash
+: "${STREV_HOST:=soundtouch}"   # Gerät aus scripts/ssh_config: soundtouch (ST20, LAN) oder soundtouch10 (ST10, USB)
 # Mitschnitt des gesamten Internet-Verkehrs des Geräts (Mac-Internetfreigabe, bridge100) und Auswertung.
 #   scripts/capture.sh           zeigt den Befehl zum Starten (sudo nötig)
 #   scripts/capture.sh <pcap>    wertet einen Mitschnitt aus
 cd "$(dirname "$0")/.."
-HOST=$(ssh -G -F scripts/ssh_config soundtouch | awk '$1=="hostname"{print $2}')
+HOST=$(ssh -G -F scripts/ssh_config "$STREV_HOST" | awk '$1=="hostname"{print $2}')
 NET=$(echo "$HOST" | cut -d. -f1-3).0/24
 if [[ -z "${1:-}" ]]; then
   echo "Starten (im Claude-Prompt mit ! davor), mit Ctrl+C beenden:"

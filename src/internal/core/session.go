@@ -18,6 +18,8 @@ import (
 // für die Weboberfläche. Es wird nur als PBKDF2-Hash gespeichert und im Display angezeigt; Klartext
 // existiert nur im Speicher von core. SSH bleibt bewusst ohne Passwort (Entscheidung des Nutzers):
 // sshd läuft nur mit gestecktem Wartungs-Stick und ist nur aus dem lokalen Netz erreichbar.
+// SoundTouch 10 (ohne Display und LAN): Das Passwort wird vorgelesen (Lauter + Leiser im Standby),
+// sshd läuft dauerhaft, ist aber nur über das USB-Kabel erreichbar (strev-fw.sh).
 
 const nogroup = 65534
 
@@ -96,6 +98,10 @@ func (s *Server) sessionRenew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	go s.BootScreen(context.Background(), BootSeconds)
+	if s.Display == nil && s.Voice != nil {
+		go s.Announce(context.Background())
+	} else {
+		go s.BootScreen(context.Background(), BootSeconds)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

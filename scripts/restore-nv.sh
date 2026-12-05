@@ -3,9 +3,10 @@
 # und spielt abweichende oder fehlende Originaldateien zurück.
 # Aufruf: scripts/restore-nv.sh [--dry-run] [--remove-extra] [backup/<ts>]
 #   --remove-extra  löscht zusätzlich Dateien, die im Backup nicht vorkommen (z. B. /mnt/nv/strev)
-#   ohne Backup-Angabe wird das älteste Backup verwendet (= Originalzustand)
+#   ohne Backup-Angabe wird das älteste Backup dieses Geräts verwendet (= Originalzustand, Geräte-ID aus api-info.xml)
 # Presets.xml wird nicht als Datei zurückgespielt (BoseApp verwaltet sie) – dafür scripts/uninstall.sh nutzen.
 set -euo pipefail
+: "${STREV_HOST:=soundtouch}"   # Gerät aus scripts/ssh_config: soundtouch (ST20, LAN) oder soundtouch10 (ST10, USB)
 cd "$(dirname "$0")/.."
 
 DRY=0; EXTRA=0
@@ -13,12 +14,21 @@ while [[ "${1:-}" == --* ]]; do
   case "$1" in --dry-run) DRY=1 ;; --remove-extra) EXTRA=1 ;; *) echo "Unbekannte Option $1"; exit 1 ;; esac
   shift
 done
-BACKUP="${1:-$(ls -d backup/2*/ 2>/dev/null | sort | head -1)}"
-BACKUP="${BACKUP%/}"
+S() { ssh -F scripts/ssh_config "$STREV_HOST" "$@"; }
+# Nie das Backup eines anderen Geräts zurückspielen (mehrere Lautsprecher im selben Repo)
+DEV=$(S 'curl -s -m 10 http://127.0.0.1:8090/info' | grep -o 'deviceID="[0-9A-F]*"' | head -1)
+[[ -n "$DEV" ]] || { echo "FEHLER: Geräte-ID nicht lesbar"; exit 1; }
+if [[ -n "${1:-}" ]]; then
+  BACKUP="${1%/}"
+  grep -q "$DEV" "$BACKUP/api-info.xml" 2>/dev/null || { echo "FEHLER: $BACKUP gehört nicht zu diesem Gerät ($DEV)"; exit 1; }
+else
+  BACKUP=$(for d in $(ls -d backup/2*/ 2>/dev/null | sort); do grep -q "$DEV" "${d}api-info.xml" 2>/dev/null && { echo "${d%/}"; break; }; done)
+  [[ -n "$BACKUP" ]] || { echo "FEHLER: kein Backup für dieses Gerät ($DEV) unter backup/"; exit 1; }
+fi
+echo "Backup: $BACKUP ($DEV)"
 TAR="$BACKUP/mnt-nv.tar.gz"
 [[ -f "$TAR" ]] || { echo "FEHLER: $TAR fehlt"; exit 1; }
 (cd "$BACKUP" && grep ' mnt-nv.tar.gz$' SHA256SUMS | shasum -a 256 -c -) >/dev/null || { echo "FEHLER: Prüfsumme $TAR falsch"; exit 1; }
-S() { ssh -F scripts/ssh_config soundtouch "$@"; }
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -45,7 +55,7 @@ if [[ $DRY == 1 ]]; then echo "--- TROCKENLAUF: nichts verändert"; exit 0; fi
 
 if [[ -s "$TMP/zurueck.txt" ]]; then
   tar -czf "$TMP/restore.tar.gz" -C "$TMP/orig" -T "$TMP/zurueck.txt"
-  scp -O -q -F scripts/ssh_config "$TMP/restore.tar.gz" soundtouch:/tmp/strev-restore.tar.gz
+  scp -O -q -F scripts/ssh_config "$TMP/restore.tar.gz" "$STREV_HOST":/tmp/strev-restore.tar.gz
   S 'tar -xzf /tmp/strev-restore.tar.gz -C /mnt/nv && rm /tmp/strev-restore.tar.gz'
 fi
 if [[ $EXTRA == 1 && -s "$TMP/extra.txt" ]]; then

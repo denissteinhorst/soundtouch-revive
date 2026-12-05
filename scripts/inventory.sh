@@ -2,10 +2,11 @@
 # Nur lesende Bestandsaufnahme des SoundTouch. Schreibt NICHTS auf dem Gerät.
 # Ausgabe: backup/round1/inventory-<datum>.txt (gitignored, enthält Seriennummern/Tokens)
 set -euo pipefail
+: "${STREV_HOST:=soundtouch}"   # Gerät aus scripts/ssh_config: soundtouch (ST20, LAN) oder soundtouch10 (ST10, USB)
 cd "$(dirname "$0")/.."
 OUT="backup/round1/inventory-$(date +%Y%m%d-%H%M%S).txt"
 mkdir -p backup/round1
-ssh -F scripts/ssh_config soundtouch 'sh -s' > "$OUT" 2>&1 <<'REMOTE'
+ssh -F scripts/ssh_config "$STREV_HOST" 'sh -s' > "$OUT" 2>&1 <<'REMOTE'
 s() { echo; echo "=== $* ==="; }
 s uname;        uname -a; cat /proc/version
 s cpuinfo;      cat /proc/cpuinfo

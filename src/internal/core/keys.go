@@ -5,16 +5,26 @@ import (
 	"context"
 	"log"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Tastenkombination Lauter + Leiser im Standby → Einrichtungs-Bildschirm (Adresse und aktuelles
-// Sitzungspasswort), ohne das Gerät neu zu starten.
+// Sitzungspasswort), ohne das Gerät neu zu starten. Ohne Display (SoundTouch 10) wird beides
+// stattdessen vorgelesen (Announce).
 //
-// Die Tasten erreichen Linux nicht als Eingabegerät, sondern nur BoseApp. Die meldet jede Taste im
-// Syslog; zwei gleichzeitig gedrückte Tasten erscheinen nacheinander (erst Lauter, dann Leiser).
-// Im Standby verwirft BoseApp beide („UnHandled Msg“), die Lautstärke ändert sich also nicht.
+// Die Tasten erreichen Linux nicht als Eingabegerät, sondern nur die Bose-Programme. Die melden
+// jede Taste im Syslog; zwei gleichzeitig gedrückte Tasten erscheinen nacheinander.
+//
+// SoundTouch 20: BoseApp meldet „HandleMessage(EVT_VOLUME_UP) >> Standby“ und verwirft die Taste
+// im Standby („UnHandled Msg“), die Lautstärke ändert sich also nicht.
+//
+// SoundTouch 10: Der Prozess Rhino verarbeitet die Tasten und setzt die Lautstärke über die lokale
+// Web-API; im Syslog steht nur „WebServer: HandleMessage: prop=0 url=[volume] body=[<volume>39</volume>]“.
+// Die Richtung ergibt sich aus dem Vergleich mit dem vorigen Wert, Lauter + Leiser heben sich auf.
+// Ob das Gerät im Standby ist, steht nicht in der Zeile (prüft KeyLoop über die API).
+//
 // Während der Wiedergabe würde die Kombination die Lautstärke verstellen, deshalb nur im Standby.
 
 // comboWindow: so dicht müssen Lauter und Leiser aufeinander folgen.
@@ -25,7 +35,32 @@ type comboDetector struct {
 	last    string // "up" oder "down"
 	lastAt  time.Time
 	pending bool
+
+	vol      int // letzte gesehene Lautstärke (SoundTouch 10)
+	volKnown bool
 }
+
+// volumeLine liest die Lautstärke aus einer Web-API-Zeile des SoundTouch 10.
+func volumeLine(line string) (int, bool) {
+	const pre = "url=[volume] body=[<volume>"
+	i := strings.Index(line, pre)
+	if i < 0 || !strings.Contains(line, "WebServer") {
+		return 0, false
+	}
+	rest := line[i+len(pre):]
+	j := strings.Index(rest, "</volume>")
+	if j <= 0 || j > 3 {
+		return 0, false
+	}
+	v, err := strconv.Atoi(rest[:j])
+	if err != nil || v < 0 || v > 100 {
+		return 0, false
+	}
+	return v, true
+}
+
+// SetVolume teilt dem Detektor die aktuelle Lautstärke mit (Startwert für den Vergleich).
+func (d *comboDetector) SetVolume(v int) { d.vol, d.volKnown = v, true }
 
 // Feed wertet eine Syslog-Zeile aus. true = Kombination erkannt.
 func (d *comboDetector) Feed(line string, now time.Time) bool {
@@ -36,7 +71,20 @@ func (d *comboDetector) Feed(line string, now time.Time) bool {
 	case strings.Contains(line, "HandleMessage(EVT_VOLUME_DOWN) >> Standby"):
 		k = "down"
 	default:
-		return false
+		v, ok := volumeLine(line)
+		if !ok {
+			return false
+		}
+		prev, known := d.vol, d.volKnown
+		d.SetVolume(v)
+		switch {
+		case !known || v == prev:
+			return false
+		case v > prev:
+			k = "up"
+		default:
+			k = "down"
+		}
 	}
 	if d.pending && k != d.last && now.Sub(d.lastAt) <= comboWindow {
 		d.pending = false
@@ -46,9 +94,10 @@ func (d *comboDetector) Feed(line string, now time.Time) bool {
 	return false
 }
 
-// KeyLoop liest das Syslog mit und zeigt bei Lauter + Leiser im Standby den Einrichtungs-Bildschirm.
+// KeyLoop liest das Syslog mit und zeigt bei Lauter + Leiser im Standby den Einrichtungs-Bildschirm
+// (ohne Display: Sprachansage).
 func (s *Server) KeyLoop(ctx context.Context) {
-	if s.Display == nil {
+	if s.Display == nil && s.Voice == nil {
 		return
 	}
 	for ctx.Err() == nil {
@@ -72,6 +121,9 @@ func (s *Server) readKeys(ctx context.Context) error {
 		return err
 	}
 	var d comboDetector
+	if v, err := s.Bose.Volume(ctx); err == nil {
+		d.SetVolume(v.Actual)
+	}
 	// logread gibt zuerst den vorhandenen Puffer aus; alte Tastendrücke darin nicht auswerten
 	skipUntil := time.Now().Add(3 * time.Second)
 	var shown time.Time
@@ -85,6 +137,16 @@ func (s *Server) readKeys(ctx context.Context) error {
 		// läuft schon eine Szene (z. B. dieser Bildschirm, auch während BootScreen noch die IP abfragt),
 		// nicht dazwischenfunken: ein Szenenwechsel würde die abgeschaltete Bose-Uhr wieder einschalten
 		if cur, _ := s.currentScene(); cur != "" || now.Sub(shown) < BootSeconds*time.Second {
+			continue
+		}
+		if s.Display == nil {
+			// SoundTouch 10: die Zeile verrät den Standby nicht
+			if st, err := s.Bose.Standby(ctx); err != nil || !st {
+				continue
+			}
+			shown = now
+			log.Printf("tasten: Lauter + Leiser im Standby, lese Adresse und Passwort vor")
+			go s.Announce(context.Background())
 			continue
 		}
 		shown = now

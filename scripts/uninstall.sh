@@ -3,6 +3,7 @@
 # Aufruf: scripts/uninstall.sh [--dry-run] [backup/<ts>]
 #   ohne Backup-Angabe wird das älteste Backup unter backup/ verwendet (= Originalzustand)
 set -euo pipefail
+: "${STREV_HOST:=soundtouch}"   # Gerät aus scripts/ssh_config: soundtouch (ST20, LAN) oder soundtouch10 (ST10, USB)
 cd "$(dirname "$0")/.."
 
 DRY=0
@@ -10,8 +11,8 @@ DRY=0
 BACKUP="${1:-$(ls -d backup/2*/ 2>/dev/null | sort | head -1)}"
 BACKUP="${BACKUP%/}"
 [[ -f "$BACKUP/api-presets.xml" ]] || { echo "FEHLER: $BACKUP/api-presets.xml fehlt"; exit 1; }
-HOST=$(ssh -G -F scripts/ssh_config soundtouch | awk '$1=="hostname"{print $2}')
-S() { ssh -F scripts/ssh_config soundtouch "$@"; }
+HOST=$(ssh -G -F scripts/ssh_config "$STREV_HOST" | awk '$1=="hostname"{print $2}')
+S() { ssh -F scripts/ssh_config "$STREV_HOST" "$@"; }
 
 echo "Gerät: $HOST, Original-Presets aus: $BACKUP/api-presets.xml"
 [[ $DRY == 1 ]] && echo "--- TROCKENLAUF: es wird nichts verändert ---"

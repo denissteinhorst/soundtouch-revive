@@ -309,3 +309,44 @@ func (c *Client) Volume(ctx context.Context) (Volume, error) {
 	err = xml.Unmarshal(b, &v)
 	return v, err
 }
+
+// Select spielt einen ContentItem ab (POST /select).
+func (c *Client) Select(ctx context.Context, ci ContentItem) error {
+	body, err := xml.Marshal(struct {
+		XMLName xml.Name `xml:"ContentItem"`
+		ContentItem
+	}{ContentItem: ci})
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPost, "/select", body, 15*time.Second)
+	return err
+}
+
+// SetVolume setzt die Lautstärke (0–100).
+func (c *Client) SetVolume(ctx context.Context, v int) error {
+	if v < 0 || v > 100 {
+		return fmt.Errorf("Lautstärke %d außerhalb 0–100", v)
+	}
+	_, err := c.do(ctx, http.MethodPost, "/volume", []byte("<volume>"+strconv.Itoa(v)+"</volume>"), 5*time.Second)
+	return err
+}
+
+// Key drückt eine Taste (POST /key, press und release), z. B. "POWER".
+func (c *Client) Key(ctx context.Context, name string) error {
+	for _, st := range []string{"press", "release"} {
+		body, err := xml.Marshal(struct {
+			XMLName xml.Name `xml:"key"`
+			State   string   `xml:"state,attr"`
+			Sender  string   `xml:"sender,attr"`
+			Name    string   `xml:",chardata"`
+		}{State: st, Sender: "Gabbo", Name: name})
+		if err != nil {
+			return err
+		}
+		if _, err := c.do(ctx, http.MethodPost, "/key", body, 5*time.Second); err != nil {
+			return err
+		}
+	}
+	return nil
+}

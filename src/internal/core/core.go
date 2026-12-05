@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"soundtouch-revive/internal/announce"
 	"soundtouch-revive/internal/bmx"
 	"soundtouch-revive/internal/bose"
 	"soundtouch-revive/internal/config"
@@ -45,6 +46,10 @@ type Server struct {
 	Reboot  func()
 	Display *display.Overlay // nil, wenn kein Framebuffer vorhanden ist
 	Fonts   *display.Fonts
+	// USB: Gerät ohne LAN-Anschluss, Wartung und Einrichtung über das USB-Kabel (SoundTouch 10)
+	USB bool
+	// Voice: Sprachansage statt Einrichtungs-Bildschirm (nil = keine; nur ohne Display)
+	Voice *announce.Voice
 	// DisableClock: Bose-Uhr während Szenen abschalten (Standard aus: auch ohne Uhr zeichnet Bose alle 2–3 s neu)
 	DisableClock bool
 
@@ -62,6 +67,7 @@ type Server struct {
 	wifiResult WifiResult
 
 	sess session
+	ann  announcement
 
 	sceneMu   sync.Mutex
 	sceneName string // Name der laufenden Szene ("" = keine)
@@ -134,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	m.HandleFunc("GET "+bmx.OrionPath+"/station", s.station)
 	m.HandleFunc("GET /stream/{slot}", s.stream)
+	m.HandleFunc("GET "+announcePath, s.serveAnnouncement)
 
 	m.HandleFunc("GET /internal/presets", s.auth(s.getPresets))
 	m.HandleFunc("PUT /internal/presets", s.auth(s.putPresets))
@@ -162,6 +169,11 @@ func (s *Server) station(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("station: %v", err)
 		http.NotFound(w, r)
+		return
+	}
+	if st.StreamURL == s.announceURL() {
+		log.Printf("station: Ansage")
+		bmx.WriteJSON(w, bmx.NewPlayback(announceName, s.announceURL()))
 		return
 	}
 	cfg := s.config()
@@ -397,8 +409,11 @@ func (s *Server) wifiConnect(w http.ResponseWriter, r *http.Request) {
 		defer s.wifiMu.Unlock()
 		s.runWifiTest(req.SSID, req.Password, req.Security)
 	}()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": true,
-		"message": "Der Test läuft (ca. 1–2 Minuten). Währenddessen ist die Oberfläche über LAN nicht erreichbar, die Seite lädt sich danach selbst neu."})
+	msg := "Der Test läuft (ca. 1–2 Minuten). Währenddessen ist die Oberfläche über LAN nicht erreichbar, die Seite lädt sich danach selbst neu."
+	if s.USB {
+		msg = "Der Test läuft (ca. 1–2 Minuten). Über das USB-Kabel bleibt die Oberfläche erreichbar, die Seite lädt sich danach selbst neu."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": true, "message": msg})
 }
 
 func (s *Server) setWifiResult(r WifiResult) {
@@ -468,6 +483,9 @@ func (s *Server) runWifiTest(ssid, password, security string) {
 		s.wlog("Profil gespeichert")
 		res.OK = true
 		res.Message = "Verbindung erfolgreich getestet, das WLAN ist gespeichert. Ohne LAN-Kabel verbindet sich das Gerät damit."
+		if s.USB {
+			res.Message = "Verbindung erfolgreich getestet, das WLAN ist gespeichert. Das Gerät verbindet sich ab jetzt damit."
+		}
 	}
 	if ethDown {
 		up()
@@ -757,5 +775,5 @@ func (s *Server) wifiStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"error": "Status nicht verfügbar"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"interfaces": ifs, "profiles": cnt})
+	writeJSON(w, http.StatusOK, map[string]any{"interfaces": ifs, "profiles": cnt, "usb": s.USB})
 }

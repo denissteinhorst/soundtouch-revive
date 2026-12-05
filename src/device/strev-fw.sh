@@ -3,11 +3,25 @@
 #   strev-fw.sh print   Regeln im iptables-restore-Format (wird in update_iptables eingefügt)
 #   strev-fw.sh apply   Regeln sofort setzen (OUTPUT wird neu aufgebaut, STREV_OUT bleibt bestehen)
 #   strev-fw.sh input   INPUT-Regeln der Bose-Firewall prüfen und bei Bedarf neu erzeugen lassen
+#   strev-fw.sh check   prüfen, ob die eigenen Regeln noch stehen
+# Geräte ohne eth0 (SoundTouch 10): Wartung nur über das USB-Kabel (usb0). SSH und Telnet sind
+# dort von jeder anderen Schnittstelle aus gesperrt (INPUT-Regeln vorne in der Kette).
 # Erlaubt sind nur: Loopback, Antworten auf bestehende Verbindungen, private Netze (Heimnetz,
 # DNS zum Router, mDNS/SSDP), NTP zur PTB und die von strev core freigegebenen Sender (STREV_OUT).
 # Alles andere – insbesondere jede Verbindung zu Bose – wird verworfen.
 
 IPT=/usr/sbin/iptables
+
+# usbmodel: kein LAN-Anschluss, Wartungszugang über usb0 (SoundTouch 10)
+usbmodel() { [ ! -e /sys/class/net/eth0 ]; }
+
+# INPUT-Regeln für usbmodel (Reihenfolge wie nach dem Einfügen mit -I INPUT 1)
+input_rules() {
+  usbmodel || return 0
+  for p in 22 23; do
+    echo "! -i usb0 -p tcp -m tcp --dport $p -j DROP"
+  done
+}
 
 rules() {
   echo "-o lo -j ACCEPT"
@@ -26,6 +40,7 @@ case "$1" in
   print)
     echo ":STREV_OUT - [0:0]"
     rules | while read -r r; do echo "-A OUTPUT $r"; done
+    input_rules | while read -r r; do echo "-I INPUT 1 $r"; done
     ;;
   apply)
     $IPT -N STREV_OUT 2>/dev/null
@@ -34,18 +49,30 @@ case "$1" in
       # shellcheck disable=SC2086
       $IPT -A OUTPUT $r
     done
+    input_rules | while read -r r; do
+      # shellcheck disable=SC2086
+      $IPT -C INPUT $r 2>/dev/null || $IPT -I INPUT 1 $r
+    done
     ;;
   check)
-    $IPT -S OUTPUT 2>/dev/null | grep -q -- "-j STREV_OUT" && $IPT -S OUTPUT | grep -q -- "-A OUTPUT -j DROP"
+    $IPT -S OUTPUT 2>/dev/null | grep -q -- "-j STREV_OUT" && $IPT -S OUTPUT | grep -q -- "-A OUTPUT -j DROP" || exit 1
+    input_rules | while read -r r; do
+      # shellcheck disable=SC2086
+      $IPT -C INPUT $r 2>/dev/null || exit 1
+    done
     ;;
   input)
     # Die Bose-Firewall erzeugt die INPUT-Regeln bei jeder IP-Änderung aus dem aktuellen Subnetz neu
     # (/opt/Bose/Firewall → update_iptables). Verpasst sie eine Änderung (z. B. eth0 im WLAN-Test
     # schnell aus und ein), fehlt die ACCEPT-Regel und das Heimnetz erreicht das Gerät nicht mehr.
-    for i in eth0 wlan0; do
+    # Die Bose-Firewall bekommt nur vorhandene Schnittstellen (ohne eth0 bricht update_iptables ab).
+    ifs=wlan0
+    usbmodel || ifs="eth0 wlan0"
+    for i in $ifs; do
       ip -4 addr show dev $i 2>/dev/null | grep -q " inet " || continue
       $IPT -S INPUT | grep -q -- "-i $i -j ACCEPT" && continue
-      /etc/init.d/Firewalls/update_iptables eth0 wlan0 >/dev/null 2>&1
+      # shellcheck disable=SC2086
+      /etc/init.d/Firewalls/update_iptables $ifs >/dev/null 2>&1
       echo "INPUT-Regel für $i fehlte, update_iptables ausgeführt"
       exit 1
     done
