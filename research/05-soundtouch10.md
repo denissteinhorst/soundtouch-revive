@@ -76,3 +76,12 @@ Diese Punkte gelten **nur für das ST10**. Der ST20-Weg (Drehbuch, `docs/*`) ble
 - WLAN-Test von `strev` ohne `eth0` (die Bose-Setup-Seite speichert Profile über USB, `usb0` gilt nicht als „wired“: `primaryIsWired="false"`).
 - Sperrliste (`src/device/hosts`) für die ST10-Programme neu ableiten (Drehbuch Abschnitt 12).
 - Sprachansage am Gerät hören (Lautstärke, Tempo).
+
+## Ergebnisse nach der Installation (05.12.2026)
+- **Ansage braucht WLAN:** Ohne Netz (`primaryIsUp="false"`, `usb0` zählt nicht) fragt BoseApp die BMX-Registry nicht ab, `LOCAL_INTERNET_RADIO` fehlt in `/sources`, `/select` liefert `UNKNOWN_SOURCE_ERROR (1005)`. Ablauf deshalb: erst über Boses Setup-Seite `http://203.0.113.1/` (USB, ohne Login) ins WLAN, danach Lauter + Leiser → Ansage.
+- **Zustand nach dem WLAN-Verbinden:** BoseApp schaltet ein, ohne Quelle (`source="INVALID_SOURCE"`, rechte LED orange). Die Tastenkombination gilt deshalb bei `STANDBY` und `INVALID_SOURCE`. Am Ende der Ansage springt BoseApp selbst auf `INVALID_SOURCE`, das gilt als „fertig“, danach `POWER` → Standby. Getestet: Ansage verständlich, Gerät danach im Standby.
+- **Port 80 im WLAN:** `http://<WLAN-IP>/` zeigte Boses Setup-Seite statt der Oberfläche. Lösung: `iptables -t nat PREROUTING -i wlan0 --dport 80 → REDIRECT 8088`, dort leitet `strev web` auf `https://<IP>/` um. `REDIRECT` ist im Kernel vorhanden (`/proc/net/ip_tables_targets`). Die Bose-Firewall setzt beim ST10 nur die `filter`-Tabelle neu (`Firewall -4i wlan0`, ohne `-n`), die NAT-Regel bleibt stehen. Getestet.
+- **Presets, Tasten, Fernbedienung:** Tasten 1–6 spielen über `strev` (Log `station: Taste N`), Ein/Aus, Lauter/Leiser, Bluetooth, AUX wie vorher.
+- **WLAN:** Das ST10 verbindet sich auch mit 5 GHz (Heim-WLAN auf 5180 MHz).
+- **Sperrliste:** Alle 18 Cloud-Hostnamen aus `/opt/Bose/*`, `/usr/bin/*`, `/usr/sbin/*` des ST10 stehen bereits in `src/device/hosts`.
+- **LEDs (offen, kosmetisch):** Bei Radio über `strev` sind alle LEDs aus, auch die WLAN-LED, obwohl verbunden. Bluetooth/AUX leuchten normal. `Rhino` steuert vier LEDs (`wifi`, `bt`, `aux`, `shelby` = rechts; je weiß/orange, dim/blink), Logik in `LedManager::RefreshNetworkLed`/`HandleNetworkEvent`. Vermutung: Die WLAN-LED hängt am Cloud-Status (Marge-Sync schlägt fehl), dann wäre sie auch im Originalzustand nach dem Cloud-Ende aus. Nicht geprüft. Der Diagnosebefehl `rhinoled` läuft nur über die TAP-Konsole (Port 17000) und ist deshalb tabu.
