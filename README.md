@@ -1,165 +1,168 @@
 # soundtouch-revive
 
-Bringt die **6 Preset-Tasten** eines Bose SoundTouch nach der Abschaltung der Bose-Cloud am 06.05.2026 wieder zum Laufen. Alles läuft lokal auf dem Gerät, ohne Bose-Server und ohne Bose-App.
+Brings the **6 preset buttons** of a Bose SoundTouch back to life after Bose shut down its cloud on 2026-05-06. Everything runs locally on the speaker, without Bose servers and without the Bose app.
 
-## Was dieses Repo ist (und was nicht)
+## What this repo is (and what it isn't)
 
-**Dieses Repo ist ein Drehbuch für einen KI-Agenten** (getestet mit [Claude Code](https://claude.com/claude-code)). Der Agent liest das Drehbuch, führt die Befehle auf deinem Rechner aus, prüft jedes Ergebnis und leitet dich durch die Handgriffe am Gerät: Stick stecken, Kabel umstecken, Tasten drücken, im Browser etwas eintippen.
+**This repo is a playbook for an AI agent** (tested with [Claude Code](https://claude.com/claude-code)). The agent reads the playbook, runs the commands on your computer, checks every result and walks you through the physical steps on the device: plugging in a USB stick, swapping cables, pressing buttons, typing something into the browser.
 
-**Es gibt kein „magisches Skript“, das das Radio auf Knopfdruck patcht.** Der Umbau ist ein geführter Ablauf mit Backup, Prüfpunkten und Rückweg. Die Skripte unter `scripts/` sind Bausteine, die der Agent Schritt für Schritt nach dem Drehbuch einsetzt. Ein Mensch mit Linux-/Mac-Erfahrung kann das Drehbuch genauso selbst abarbeiten.
+**There is no "magic script" that patches the speaker at the push of a button.** The conversion is a guided procedure with a backup, checkpoints and a way back. The scripts in `scripts/` are building blocks that the agent uses step by step according to the playbook. A person with some Linux/macOS experience can just as well work through the playbook on their own.
 
-| Gerät | Drehbuch | Stand |
+| Device | Playbook | Status |
 |---|---|---|
-| **SoundTouch 20** (Serie I/II, mit Display und LAN-Buchse) | [`docs/DREHBUCH-ST20.md`](docs/DREHBUCH-ST20.md) | vollständig getestet (Firmware 27.0.1, Mac) |
-| **SoundTouch 10** (ohne Display, ohne LAN, Micro-USB „Service“) | [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md) | getestet (Firmware 27.0.1, Linux) |
-| SoundTouch 30/300 | wie ST20, Hinweise in Abschnitt 12 des ST20-Drehbuchs | ungetestet |
+| **SoundTouch 20** (series I/II, with display and LAN port) | [`docs/DREHBUCH-ST20.md`](docs/DREHBUCH-ST20.md) | fully tested (firmware 27.0.1, macOS) |
+| **SoundTouch 10** (no display, no LAN, Micro-USB "Service" port) | [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md) | tested (firmware 27.0.1, Linux) |
+| SoundTouch 30/300 | like the ST20, notes in section 12 of the ST20 playbook | untested |
 
-### So fängst du an
-1. Repo klonen und den Ordner in Claude Code öffnen (Desktop-App oder Terminal).
-2. Dem Agenten sagen: *„Ich möchte meinen SoundTouch wiederbeleben.“* Claude Code liest beim Öffnen automatisch [`CLAUDE.md`](CLAUDE.md) (andere Agenten [`AGENTS.md`](AGENTS.md)) und landet beim Einstieg **[`START-HIER.md`](START-HIER.md)**. Der Agent fragt dann, ob es ein SoundTouch 20 oder 10 ist, und liest nur das passende Drehbuch.
-3. Den Anweisungen folgen. Der Agent fragt nach jedem Handgriff, was du siehst, und macht erst dann weiter. Rechne mit 1–3 Stunden.
+> **Language:** The playbooks and most documents in `docs/` are written in **German**, and so are the web interface and the voice announcement. The AI agent reads them for you and can talk to you in your own language.
 
-Fragen zum Projekt? Richte deinen KI-Agenten auf dieses Repo und frag ihn, die Antworten stehen in den Dokumenten.
+### Getting started
+1. Clone the repo and open the folder in Claude Code (desktop app or terminal).
+2. Tell the agent: *"I'd like to revive my SoundTouch."* Claude Code automatically reads [`CLAUDE.md`](CLAUDE.md) when the folder is opened (other agents read [`AGENTS.md`](AGENTS.md)) and is sent to the entry point **[`START-HERE.md`](START-HERE.md)**. The agent then asks whether you have a SoundTouch 20 or 10 and only reads the matching playbook.
+3. Follow the instructions. After each physical step the agent asks what you see and only then continues. Plan for 1–3 hours.
 
-## So sieht es aus
-Die Weboberfläche, mit erfundenen Beispieldaten (erzeugt mit `scripts/screenshots.sh`, ohne Gerät):
+Questions about the project? Point your AI agent at this repo and ask it, the answers are in the documents.
 
-| Anmelden (SoundTouch 20) | Anmelden (SoundTouch 10) |
+## What it looks like
+The web interface is **the same on the SoundTouch 20 and the SoundTouch 10**. The screenshots use made-up sample data (created with `scripts/screenshots.sh`, no device needed).
+
+### Login
+| Desktop | Mobile |
 |---|---|
-| ![Anmeldung SoundTouch 20](docs/screenshots/st20-anmelden.png) | ![Anmeldung SoundTouch 10](docs/screenshots/st10-anmelden.png) |
+| ![Login on desktop](docs/screenshots/anmelden.png) | ![Login on mobile](docs/screenshots/anmelden-handy.png) |
 
-| Sender und Netzwerk (SoundTouch 20) | Auf dem Handy |
+### Stations and network
+| Desktop | Mobile |
 |---|---|
-| ![Einstellungen SoundTouch 20](docs/screenshots/st20-einstellungen.png) | ![Einstellungen auf dem Handy](docs/screenshots/st20-handy.png) |
+| ![Stations and network on desktop](docs/screenshots/einstellungen.png) | ![Stations and network on mobile](docs/screenshots/einstellungen-handy.png) |
 
-Die Variante für den SoundTouch 10 (USB statt LAN): [`docs/screenshots/st10-einstellungen.png`](docs/screenshots/st10-einstellungen.png).
+The only difference: on the SoundTouch 10 there is no LAN entry, and the hints refer to the USB cable instead of LAN ([screenshot](docs/screenshots/st10-einstellungen.png)).
 
-## Was du brauchst
+## What you need
 
-### Für beide Modelle
-- **Rechner:** Linux oder Mac. Windows ist **ungetestet** (die Skripte sind Bash-Skripte, also eher WSL; der Stick lässt sich mit `diskpart` erstellen, siehe [`docs/USB-STICK.md`](docs/USB-STICK.md)).
-- **KI-Agent:** [Claude Code](https://claude.com/claude-code) (Desktop-App oder Terminal) mit einem **Claude-Abo** (Pro oder Max) oder API-Zugang. Andere Agenten mit Terminalzugriff sollten funktionieren, sind aber ungetestet.
-- **Ein leerer USB-Stick** (1–256 GB, alle Daten darauf gehen verloren). Darauf kommt nur eine **leere Datei `remote_services`**. Die legt `scripts/prepare-usb-stick.sh` an (Mac) bzw. ein paar Befehle aus [`docs/USB-STICK.md`](docs/USB-STICK.md) (Linux/Windows). Für den Notschalter zusätzlich eine leere Datei `strev_aus`. Weitere Dateien für den Stick gibt es nicht, auch nicht im Repo.
-- **Software auf dem Rechner:** `git`, `bash`, `ssh`/`scp`, `curl`, `python3`, `xmllint`, `openssl`, `shasum` und **Go ≥ 1.27** (Mac: `brew install go`; Linux ohne Root: Tarball von go.dev nach `~/.local/go`). Der Agent prüft das am Anfang.
-- **Root-Rechte** am Rechner nur für die Stick-Erstellung (und ggf. für Pakete).
-- **Internetradio-Adressen** deiner Sender (direkte MP3/AAC-Streams). Sechs Beispielsender sind voreingestellt.
+### For both models
+- **Computer:** Linux or macOS. Windows is **untested** (the scripts are Bash scripts, so WSL is more likely to work; the USB stick can be prepared with `diskpart`, see [`docs/USB-STICK.md`](docs/USB-STICK.md)).
+- **AI agent:** [Claude Code](https://claude.com/claude-code) (desktop app or terminal) with a **Claude subscription** (Pro or Max) or API access. Other agents with terminal access should work but are untested.
+- **An empty USB stick** (1–256 GB, all data on it will be lost). The only thing that goes on it is an **empty file named `remote_services`**. `scripts/prepare-usb-stick.sh` creates it (macOS), or a few commands from [`docs/USB-STICK.md`](docs/USB-STICK.md) (Linux/Windows). For the emergency off switch, an additional empty file `strev_aus`. There are no other files for the stick, not in the repo either.
+- **Software on the computer:** `git`, `bash`, `ssh`/`scp`, `curl`, `python3`, `xmllint`, `openssl`, `shasum` and **Go ≥ 1.27** (macOS: `brew install go`; Linux without root: tarball from go.dev into `~/.local/go`). The agent checks this at the start.
+- **Root rights** on the computer only for preparing the stick (and possibly for installing packages).
+- **Internet radio addresses** of your stations (direct MP3/AAC streams). Six sample stations are preset.
 
-### Zusätzlich für den SoundTouch 20 (bzw. 30/300)
-- **LAN-Kabel** und ein Rechner mit **Ethernet-Anschluss** (eingebaut oder USB-Ethernet-Adapter). Alternative: das Gerät an den Heimrouter hängen.
-- Mac: `brew install nmap mtools`.
+### Additionally for the SoundTouch 20 (or 30/300)
+- **LAN cable** and a computer with an **Ethernet port** (built in or a USB Ethernet adapter). Alternative: connect the speaker to your home router.
+- macOS: `brew install nmap mtools`.
 
-### Zusätzlich für den SoundTouch 10
-- **Micro-USB-Datenkabel** vom Rechner (USB-A oder USB-C) zur Buchse **„Service“** am Gerät. Wichtig: ein Daten-, kein reines Ladekabel. Darüber laufen Einrichtung und Wartung, das Gerät hat dort immer die Adresse `203.0.113.1`.
-- **OTG-Adapter** (Micro-USB-Stecker → USB-A-Buchse), um den Stick einmalig in dieselbe Buchse zu stecken.
-- Ein **WLAN** (2,4 oder 5 GHz, WPA/WPA2) für den Betrieb. Der Rechner muss das Gerät dort **nicht** erreichen können, gewartet wird über das USB-Kabel.
-- Nur falls du etwas am Quellcode für die LEDs oder die Sprachansage änderst: `gcc-arm-linux-gnueabihf` bzw. `python3-venv` (die fertigen Dateien liegen im Repo).
+### Additionally for the SoundTouch 10
+- **Micro-USB data cable** from the computer (USB-A or USB-C) to the **"Service"** port on the speaker. Important: a data cable, not a charge-only cable. Setup and maintenance run over it, and the speaker always has the address `203.0.113.1` there.
+- **OTG adapter** (Micro-USB plug → USB-A socket) to plug the stick into the same port once.
+- A **Wi-Fi network** (2.4 or 5 GHz, WPA/WPA2) for normal operation. The computer does **not** need to reach the speaker there, maintenance runs over the USB cable.
+- Only if you change the source code for the LEDs or the voice announcement: `gcc-arm-linux-gnueabihf` or `python3-venv` (the built files are in the repo).
 
-## Was das Ergebnis kann
-- Tasten am Gerät und auf der Fernbedienung spielen je einen frei wählbaren Internetradio-Sender. ST20: Im Display steht der Sendername.
-- Eine kleine **HTTPS-Weboberfläche** (Deutsch, Passwort) zum Ändern der Sender und zum Einrichten des WLANs.
-- **Vollständig isoliert:** Das Gerät baut keine Verbindung mehr nach außen auf, nur zum gewählten Radiosender und zu den Zeitservern der PTB. Es greift nicht mehr auf Bose-Server zu.
-- Bluetooth, AUX, AirPlay (lokal) und die Fernbedienung funktionieren wie vorher. Spotify Connect und Alexa brauchen Internet-Dienste und sind deshalb abgeschaltet.
-- **ST10 ohne Display:** Lauter + Leiser im Standby **liest Adresse und Passwort vor** (deutsche Sprachansage). Die LEDs zeigen: links orange = WLAN verbunden (im Standby gedimmt), rechts orange = Radio läuft.
-- Das Root-Dateisystem der Firmware wird **nicht verändert**. Alles liegt auf der beschreibbaren Partition `/mnt/nv` und lässt sich per Notschalter-Stick sofort abschalten.
+## What you get
+- The buttons on the speaker and on the remote each play an internet radio station of your choice. ST20: the station name is shown on the display.
+- A small **HTTPS web interface** (German, password protected) to change the stations and set up Wi-Fi.
+- **Fully isolated:** The speaker no longer connects anywhere except to the selected radio station and the time servers of the PTB (German national metrology institute). It no longer contacts Bose servers.
+- Bluetooth, AUX, AirPlay (local) and the remote work as before. Spotify Connect and Alexa need internet services and are therefore disabled.
+- **ST10 without a display:** Volume up + volume down in standby **reads out the address and the password** (German voice announcement). The LEDs show: left orange = connected to Wi-Fi (dimmed in standby), right orange = radio is playing.
+- The firmware's root file system is **not modified**. Everything lives on the writable partition `/mnt/nv` and can be switched off instantly with the emergency off stick.
 
-## Was geändert wird und warum
-| Änderung | Zweck |
+## What is changed and why
+| Change | Purpose |
 |---|---|
-| `/mnt/nv/rc.local` | Offizieller Autostart-Haken der Firmware (wird von `/etc/init.d/shelby_local` aufgerufen) |
-| `/mnt/nv/OverrideSdkPrivateCfg.xml` | Leitet die Cloud-Adressen (BMX, marge, stats, updates) auf den lokalen Dienst um |
-| `/mnt/nv/strev/` | Programm `strev`, Skripte, Konfiguration, Zertifikat, Passwort-Hash |
-| Bind-Mounts über `/etc/hosts`, `/etc/ntpservers.txt`, `/etc/init.d/Firewalls/update_iptables` | Cloud-Hostnamen sperren, PTB-Zeitserver, eigene Firewall-Regeln dauerhaft halten (nur zur Laufzeit, Root-FS unverändert) |
-| iptables-Kette OUTPUT/STREV_OUT | Ausgehend ist nur das erlaubt, was die Radiowiedergabe braucht |
-| nur ST10: `sshd` dauerhaft, Port 22/23 nur über `usb0` | Wartungszugang über das USB-Kabel (Stick und Kabel teilen sich eine Buchse) |
-| nur ST10: NAT-Regel Port 80 → 8088 auf `wlan0` | `http://<IP>/` aus dem WLAN landet auf der Oberfläche statt auf Boses WLAN-Setup-Seite |
-| nur ST10: Bind-Mount über `/opt/Bose/Rhino` (Startskript mit `ledfix`) | Sichtbare LEDs (Boses weiße LEDs links/rechts sind kaum zu sehen), mit Schutz vor Startschleifen |
+| `/mnt/nv/rc.local` | The firmware's official autostart hook (called by `/etc/init.d/shelby_local`) |
+| `/mnt/nv/OverrideSdkPrivateCfg.xml` | Redirects the cloud addresses (BMX, marge, stats, updates) to the local service |
+| `/mnt/nv/strev/` | The `strev` program, scripts, configuration, certificate, password hash |
+| Bind mounts over `/etc/hosts`, `/etc/ntpservers.txt`, `/etc/init.d/Firewalls/update_iptables` | Block cloud host names, PTB time servers, keep our own firewall rules (at runtime only, root FS unchanged) |
+| iptables chain OUTPUT/STREV_OUT | Outgoing traffic is limited to what radio playback needs |
+| ST10 only: `sshd` permanently on, ports 22/23 only via `usb0` | Maintenance access over the USB cable (stick and cable share one port) |
+| ST10 only: NAT rule port 80 → 8088 on `wlan0` | `http://<IP>/` from Wi-Fi opens the web interface instead of Bose's Wi-Fi setup page |
+| ST10 only: bind mount over `/opt/Bose/Rhino` (start script with `ledfix`) | Visible LEDs (Bose's white LEDs on the left and right are barely visible), with protection against boot loops |
 
-Offene Punkte: [`docs/TODO.md`](docs/TODO.md) · Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Sender und Tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Testprotokoll: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md) · ST10-Befunde: [`research/05-soundtouch10.md`](research/05-soundtouch10.md)
+Open items: [`docs/TODO.md`](docs/TODO.md) · Details: [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) · Stations and tests: [`docs/STREAMS.md`](docs/STREAMS.md) · Test log: [`docs/TESTPROTOKOLL.md`](docs/TESTPROTOKOLL.md) · ST10 findings: [`research/05-soundtouch10.md`](research/05-soundtouch10.md)
 
-## Installation (Kurzfassung SoundTouch 20)
-Ausführlich mit allen Prüfpunkten steht es im [Drehbuch](docs/DREHBUCH-ST20.md). Den SoundTouch 10 beschreibt [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md).
-1. Wartungs-Stick erstellen: `sudo bash scripts/prepare-usb-stick.sh diskN` (MBR, FAT32, Boot-Flag, leere Datei `remote_services`).
-2. Stick in die USB-A-Buchse des SoundTouch, LAN-Kabel an den Mac, macOS-Internetfreigabe einschalten, Gerät stromlos neu starten.
-3. IP finden und in `scripts/ssh_config` eintragen (`HostName`). Prüfen mit `ssh -F scripts/ssh_config soundtouch id`.
-4. Backup: `scripts/backup.sh` (vor jeder Änderung, mit Prüfsummen).
-5. Installieren: `scripts/install.sh`. Nach dem Neustart steht 30 s lang der **Boot-Bildschirm** im Display: Adresse `https://<IP>` und das **Sitzungspasswort** `NNNN-NNNN`. Verpasst? Im Standby **Lauter + Leiser gleichzeitig** drücken, dann erscheint er erneut (gleiches Passwort).
-6. Im Browser die angezeigte Adresse öffnen, die Zertifikatswarnung bestätigen (Fingerabdruck vergleichen: `ssh … /mnt/nv/strev/bin/strev fingerprint`) und das Sitzungspasswort in die 8 Ziffernfelder eingeben.
+## Installation (SoundTouch 20 in short)
+The [playbook](docs/DREHBUCH-ST20.md) has the full procedure with all checkpoints. The SoundTouch 10 is covered by [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md).
+1. Prepare the maintenance stick: `sudo bash scripts/prepare-usb-stick.sh diskN` (MBR, FAT32, boot flag, empty file `remote_services`).
+2. Plug the stick into the SoundTouch's USB-A port, connect the LAN cable to the Mac, turn on macOS Internet Sharing, power-cycle the speaker.
+3. Find the IP and enter it in `scripts/ssh_config` (`HostName`). Check with `ssh -F scripts/ssh_config soundtouch id`.
+4. Backup: `scripts/backup.sh` (before every change, with checksums).
+5. Install: `scripts/install.sh`. After the reboot the **boot screen** is shown on the display for 30 s: the address `https://<IP>` and the **session password** `NNNN-NNNN`. Missed it? In standby press **volume up + volume down at the same time**, and it is shown again (same password).
+6. Open the address in a browser, accept the certificate warning (compare the fingerprint: `ssh … /mnt/nv/strev/bin/strev fingerprint`) and enter the session password into the 8 digit fields.
 
-**Neuinstallation nach einem Factory Reset:** Wartungs-Stick stecken, dann Schritte 3 und 5.
+**Reinstalling after a factory reset:** plug in the maintenance stick, then steps 3 and 5.
 
-Alle Skripte sprechen standardmäßig den SoundTouch 20 an (`soundtouch` in `scripts/ssh_config`). Für den SoundTouch 10: `STREV_HOST=soundtouch10 scripts/<skript>.sh`.
+All scripts address the SoundTouch 20 by default (`soundtouch` in `scripts/ssh_config`). For the SoundTouch 10: `STREV_HOST=soundtouch10 scripts/<script>.sh`.
 
-## Bedienung der Weboberfläche
-- **Sender:** Für jede Taste Name (Display, max. 32 Zeichen) und Stream-URL (http/https, MP3/AAC) eintragen und auf **Speichern** klicken. Die Belegung wirkt sofort an Gerät und Fernbedienung. **Testen** prüft eine URL vom Gerät aus (Format, Bitrate, TLS, Weiterleitungen), ohne zu speichern.
-- **WLAN:** **WLANs suchen** listet die Netze in Reichweite. Netz wählen, Passwort eingeben, **Verbinden & testen** klicken. Der Test dauert etwa 1–2 Minuten. ST20: Weil die Firmware bei gestecktem LAN keine Profile speichert, wird LAN dabei abgeschaltet. Die Seite zeigt solange ein Wartefenster und lädt sich erst neu, wenn das Gerät wieder antwortet. Nur bei Erfolg wird das WLAN gespeichert. **LAN hat immer Vorrang**: Ohne Kabel verbindet sich das Gerät mit einem gespeicherten WLAN. ST10: Über das USB-Kabel bleibt die Oberfläche während des Tests erreichbar.
-- **Gespeicherte WLANs** stehen mit Namen in der Liste. **Entfernen** bzw. **Alle entfernen** merkt sie nur vor (rückgängig machbar). Übernommen wird gesammelt über die Leiste unten mit **Übernehmen & neu starten**. Geänderte Sender werden dabei mitgespeichert, danach startet das Gerät einmal neu.
-- **Sitzung:** Die Anmeldung gilt für den Browser-Tab, in dem man sich angemeldet hat. Neuladen (F5) und Navigieren behalten sie; wird der Tab bzw. das Fenster geschlossen, ist man abgemeldet (ein neuer Tab verlangt eine neue Anmeldung). Solange der Tab offen ist, hält ein Lebenszeichen die Sitzung (höchstens 8 h). **Abmelden** beendet sie sofort.
-- Alle Formulare antworten mit Post/Redirect/Get: F5 schickt nichts erneut ab. Browser bieten nicht an, Passwörter zu speichern (Ziffernfelder bzw. maskiertes Textfeld statt `type=password`).
+## Using the web interface
+- **Stations:** For each button, enter a name (display, max. 32 characters) and a stream URL (http/https, MP3/AAC) and click **Save**. The new assignment works immediately on the speaker and the remote. **Test** checks a URL from the speaker (format, bit rate, TLS, redirects) without saving.
+- **Wi-Fi:** **Search Wi-Fi** lists the networks in range. Choose a network, enter the password, click **Connect & test**. The test takes about 1–2 minutes. ST20: because the firmware does not store profiles while LAN is plugged in, LAN is switched off during the test; the page shows a waiting dialog and reloads once the speaker responds again. The network is only saved if the test succeeds. **LAN always takes priority**: without a cable the speaker connects to a saved Wi-Fi network. ST10: the interface stays reachable over the USB cable during the test.
+- **Saved Wi-Fi networks** are listed by name. **Remove** or **Remove all** only marks them (can be undone). The changes are applied together via the bar at the bottom with **Apply & restart**. Changed stations are saved along with them, then the speaker restarts once.
+- **Session:** The login is valid for the browser tab you logged in from. Reloading (F5) and navigating keep it; closing the tab or window logs you out (a new tab requires a new login). While the tab is open, a heartbeat keeps the session alive (at most 8 h). **Log out** ends it immediately.
+- All forms use Post/Redirect/Get: F5 does not resubmit anything. Browsers don't offer to save passwords (digit fields or a masked text field instead of `type=password`).
 
-## Anmeldung: Sitzungspasswort
-- Bei **jedem Start** erzeugt das Gerät ein neues Zufallspasswort aus 8 Ziffern (`NNNN-NNNN`). Es gilt bis zum nächsten Neustart. Es gibt keine dauerhaften Passwörter.
-- **ST20:** Das Passwort steht nach dem Start 30 s lang im Display (Nullen mit Schrägstrich), zusammen mit der Adresse der Weboberfläche. Verpasst? Im Standby **Lauter + Leiser gleichzeitig** kurz drücken: Der Boot-Bildschirm erscheint erneut mit dem gleichen Passwort.
-- **ST10:** Im Standby **Lauter + Leiser gleichzeitig** drücken: Das Gerät liest Adresse und Passwort langsam und zweimal vor (knapp eine Minute) und geht danach wieder in den Standby. Das funktioniert erst, wenn das Gerät im WLAN ist. Über das USB-Kabel ist die Oberfläche immer unter `https://203.0.113.1` erreichbar.
-- Login-Seite: 8 Ziffernfelder. Der Cursor steht im ersten Feld, jede Ziffer springt ins nächste, Backspace löscht rückwärts, Einfügen von 8 Ziffern verteilt sie auf die Felder.
-- Alternativ Gerät neu starten (Netzstecker) oder `scripts/passwort-neu.sh` ausführen (ST20 mit Wartungs-Stick: neues Passwort im Display; ST10 über USB: wird vorgelesen).
-- Gespeichert wird nur ein PBKDF2-Hash, der Klartext existiert nur im Speicher. Schutz gegen Durchprobieren: 5 Fehlversuche pro IP → 5 min Sperre (verdoppelt bis 1 h), global 20 in 15 min → 5 min.
+## Login: session password
+- On **every start** the speaker generates a new random 8-digit password (`NNNN-NNNN`). It is valid until the next restart. There are no permanent passwords.
+- **ST20:** After a start, the password is shown on the display for 30 s (zeros with a slash), together with the address of the web interface. Missed it? In standby briefly press **volume up + volume down at the same time**: the boot screen appears again with the same password.
+- **ST10:** In standby press **volume up + volume down at the same time**: the speaker reads out the address and password slowly and twice (just under a minute) and then returns to standby. This only works once the speaker is on Wi-Fi. Over the USB cable, the interface is always available at `https://203.0.113.1`.
+- Login page: 8 digit fields. The cursor starts in the first field, each digit jumps to the next, backspace deletes backwards, pasting 8 digits fills all fields.
+- Alternatively restart the speaker (unplug it) or run `scripts/passwort-neu.sh` (ST20 with maintenance stick: new password on the display; ST10 via USB: read out loud).
+- Only a PBKDF2 hash is stored, the plain text exists in memory only. Brute-force protection: 5 failed attempts per IP → 5 min lockout (doubling up to 1 h), globally 20 in 15 min → 5 min.
 
 ## Display (SoundTouch 20)
-Das Display (128 × 100 OLED) lässt sich mit eigenen Inhalten belegen (`scripts/display.sh text|layout|png|snapshot|clear`). Der Boot-Bildschirm ist der erste Anwendungsfall, Idle-Bildschirm und Senderanzeige folgen. Wie die Display-Overwrites funktionieren: [`docs/DISPLAY.md`](docs/DISPLAY.md).
+The display (128 × 100 OLED) can show custom content (`scripts/display.sh text|layout|png|snapshot|clear`). The boot screen is the first use, an idle screen and a station display follow. How the display overrides work: [`docs/DISPLAY.md`](docs/DISPLAY.md).
 
-## Wartung über SSH
-- **ST20:** SSH ist **nur bei gestecktem Wartungs-Stick** erreichbar und **ohne Passwort** (Entscheidung des Nutzers: physischer Zugang mit Stick ist ohnehin Vollzugriff). Nur aus dem lokalen Netz, nie aus dem Internet. Ohne Stick ist im Heimnetz ausschließlich HTTPS offen.
-- **ST10:** SSH läuft dauerhaft, ist aber **nur über das USB-Kabel** erreichbar (`ssh -F scripts/ssh_config soundtouch10`, ohne Passwort). Aus dem WLAN sind Port 22 und 23 gesperrt. Gleiche Logik wie beim ST20: Wer das Kabel einstecken kann, hat ohnehin physischen Zugang.
-- Telnet wird immer sofort beendet. Stick erstellen: [`docs/USB-STICK.md`](docs/USB-STICK.md).
-- `scripts/status.sh` zeigt den Zustand (Prozesse, Speicher, Firewall, Mounts, Presets, Logs).
+## Maintenance via SSH
+- **ST20:** SSH is **only available while the maintenance stick is plugged in** and **without a password** (deliberate decision: physical access with the stick means full access anyway). Only from the local network, never from the internet. Without the stick, only HTTPS is open on the home network.
+- **ST10:** SSH runs permanently, but is **only reachable over the USB cable** (`ssh -F scripts/ssh_config soundtouch10`, no password). Ports 22 and 23 are blocked from Wi-Fi. Same reasoning as for the ST20: whoever can plug in the cable has physical access anyway.
+- Telnet is always terminated immediately. Preparing the stick: [`docs/USB-STICK.md`](docs/USB-STICK.md).
+- `scripts/status.sh` shows the current state (processes, memory, firewall, mounts, presets, logs).
 
-## Rollback / Restore
-| Stufe | Wann | Wie |
+## Rollback / restore
+| Level | When | How |
 |---|---|---|
-| 1 Deinstallation | Normalfall | `scripts/uninstall.sh --dry-run`, danach `scripts/uninstall.sh` |
-| 2 Notschalter | ohne Passwort, Gerät verhält sich falsch | Auf den Wartungs-Stick zusätzlich eine leere Datei `strev_aus` legen und einstecken (auch im Betrieb; ST10 per OTG-Adapter). Das Gerät startet nach ≤5 s neu und läuft im Originalzustand. Zurücknehmen: `rm /mnt/nv/strev_aus /media/sda1/strev_aus; reboot` |
-| 3 `/mnt/nv` zurückspielen | Bose-Einstellungen beschädigt | `scripts/restore-nv.sh --dry-run`, danach ohne `--dry-run`. Nimmt nur Backups mit der Geräte-ID des angeschlossenen Geräts |
-| 4 Factory Reset | letzter Ausweg | Taste 1 + Lautstärke− beim Einstecken halten. Danach ggf. Neuinstallation |
+| 1 Uninstall | normal case | `scripts/uninstall.sh --dry-run`, then `scripts/uninstall.sh` |
+| 2 Emergency off switch | no password, speaker misbehaves | Additionally put an empty file `strev_aus` on the maintenance stick and plug it in (also while running; ST10 via the OTG adapter). The speaker restarts within ≤5 s and runs in its original state. To undo: `rm /mnt/nv/strev_aus /media/sda1/strev_aus; reboot` |
+| 3 Restore `/mnt/nv` | Bose settings damaged | `scripts/restore-nv.sh --dry-run`, then without `--dry-run`. Only uses backups with the device ID of the connected speaker |
+| 4 Factory reset | last resort | Hold button 1 + volume down while plugging in. Reinstall afterwards if needed |
 
-Ausführlich: [`docs/RESTORE.md`](docs/RESTORE.md), Backup: [`docs/BACKUP.md`](docs/BACKUP.md).
+In detail: [`docs/RESTORE.md`](docs/RESTORE.md), backup: [`docs/BACKUP.md`](docs/BACKUP.md).
 
-## Bekannte Einschränkungen und Risiken
-- **Browserwarnung:** Das Zertifikat ist selbstsigniert, beim ersten Aufruf einmal bestätigen. Es läuft nie ab.
-- **Login dauert 1–5 s** (PBKDF2 auf einem 600-MHz-ARM, gewollt).
-- **ST20, Sitzungspasswort nur 30 s sichtbar:** verpasst → im Standby Lauter + Leiser gleichzeitig drücken.
-- **ST20, Display:** Eigene Bildschirme sind nur sichtbar, solange Bose das Panel nicht im Standby abschaltet. Während einer eigenen Anzeige braucht `core` etwa 8 % CPU.
-- **ST10, Ansage:** braucht WLAN (ohne Netz lädt die Firmware den lokalen Radiodienst nicht). Vorher über Boses Setup-Seite `http://203.0.113.1/` ins WLAN, siehe ST10-Drehbuch.
-- **ST10, LEDs:** Boses weiße LEDs links/rechts sind auf dem Gerät kaum sichtbar, `ledfix` zeigt deshalb Orange. Abschaltbar mit `touch /mnt/nv/strev/etc/ledfix-aus`.
-- **WLAN:** WPA/WPA2 (ST20: nur 2,4 GHz, ST10: auch 5 GHz). ST20: Beim Test ist das Gerät etwa 1 Minute nicht über LAN erreichbar, eine laufende Wiedergabe bricht ab. Zum Entfernen gespeicherter WLANs ist ein Neustart nötig (die Firmware liest die Profile nur beim Start).
-- **Streams:** kein HLS, keine reinen SHOUTcast-v1-Server.
-- **Langes Drücken** einer Preset-Taste speichert den laufenden Sender auf dieser Taste. Beim nächsten Neustart oder Speichern gilt wieder die Belegung aus der Weboberfläche.
-- **Spotify Connect und Alexa** sind wegen der Isolation aus.
-- **Telnet** startet die Firmware bei gestecktem Stick mit, der Wächter beendet es binnen 30 s. Den Stick nach der Wartung abziehen.
-- **Factory Reset:** ob er `/mnt/nv/strev` löscht, ist nicht getestet. Neu installieren lässt sich jederzeit.
-- **Firmware-Updates** gibt es nach dem Cloud-Ende ohnehin nicht mehr. Durch die Isolation sind sie zusätzlich blockiert.
-- Getestet auf **SoundTouch 20** und **SoundTouch 10** (beide Firmware 27.0.1). SoundTouch 30/300 sind sehr ähnlich aufgebaut, aber ungetestet.
+## Known limitations and risks
+- **Browser warning:** The certificate is self-signed, accept it once on first access. It never expires.
+- **Login takes 1–5 s** (PBKDF2 on a 600 MHz ARM, intentional).
+- **ST20, session password only visible for 30 s:** missed it → in standby press volume up + volume down at the same time.
+- **ST20, display:** Custom screens are only visible as long as Bose doesn't switch off the panel in standby. While a custom screen is shown, `core` uses about 8 % CPU.
+- **ST10, announcement:** needs Wi-Fi (without a network the firmware doesn't load the local radio service). Connect to Wi-Fi first via Bose's setup page `http://203.0.113.1/`, see the ST10 playbook.
+- **ST10, LEDs:** Bose's white LEDs on the left and right are barely visible on the device, so `ledfix` uses orange. Can be disabled with `touch /mnt/nv/strev/etc/ledfix-aus`.
+- **Wi-Fi:** WPA/WPA2 (ST20: 2.4 GHz only, ST10: also 5 GHz). ST20: during the test the speaker is unreachable via LAN for about a minute, and playback stops. Removing saved networks requires a restart (the firmware only reads the profiles at start-up).
+- **Streams:** no HLS, no pure SHOUTcast v1 servers.
+- **Long-pressing** a preset button stores the current station on that button. After the next restart or save, the assignment from the web interface applies again.
+- **Spotify Connect and Alexa** are off because of the isolation.
+- **Telnet** is started by the firmware while the stick is plugged in; the watchdog stops it within 30 s. Unplug the stick after maintenance.
+- **Factory reset:** whether it deletes `/mnt/nv/strev` has not been tested. You can always reinstall.
+- **Firmware updates** no longer exist after the cloud shutdown anyway. The isolation blocks them as well.
+- Tested on a **SoundTouch 20** and a **SoundTouch 10** (both firmware 27.0.1). The SoundTouch 30/300 are built very similarly, but untested.
 
-## Projektstruktur
+## Project structure
 ```
-START-HIER.md  Einstieg (Gerät wählen); CLAUDE.md/AGENTS.md verweisen KI-Agenten dorthin
-src/        Go-Quellcode (strev, strev-demo für Screenshots) und Gerätedateien (src/device, ST10: src/device/ledfix)
-scripts/    prepare-usb-stick, backup, build, install, uninstall, restore-nv, passwort-neu, status, display, test-web, capture, askpass, sprachschnipsel
-docs/       Drehbücher (ST20, ST10), Screenshots, Architektur, Backup, Restore, Streams, Testprotokoll, Plan
-research/   Recherche, Geräteanalyse, Machbarkeitstest, SoundTouch-10-Befunde
-backup/     Geräte-Backups (nicht im Git)
+START-HERE.md  entry point (choose your device); CLAUDE.md/AGENTS.md send AI agents there
+src/        Go source code (strev, strev-demo for screenshots) and device files (src/device, ST10: src/device/ledfix)
+scripts/    prepare-usb-stick, backup, build, install, uninstall, restore-nv, passwort-neu, status, display, test-web, capture, askpass, sprachschnipsel, screenshots
+docs/       playbooks (ST20, ST10), screenshots, architecture, backup, restore, streams, test log, plan (German)
+research/   research, device analysis, feasibility test, SoundTouch 10 findings (German)
+backup/     device backups (not in Git)
 ```
 
-## Haftungsausschluss
-- **Keine Verbindung zu Bose.** Dieses Projekt ist privat und unabhängig. Es steht in keiner Verbindung zur Bose Corporation, wird von ihr weder unterstützt noch geprüft. „Bose“ und „SoundTouch“ sind Marken ihrer Inhaber und werden hier nur verwendet, um die Geräte zu bezeichnen.
-- **Keine Bose-Software im Repo.** Das Repo enthält keine Firmware, keine Programme und keine Schlüssel von Bose. Die Firmware auf dem Gerät wird nicht verändert und nicht weitergegeben. soundtouch-revive legt eigene Dateien auf der beschreibbaren Partition des eigenen Geräts ab und nutzt die Zugänge, die die Firmware selbst anbietet. Ziel ist allein, das eigene Gerät nach dem Ende der Cloud-Dienste weiter privat nutzen zu können. Rechte Dritter sollen nicht verletzt und niemandem soll geschadet werden.
-- **Nutzung auf eigenes Risiko.** Wer das Drehbuch anwendet, ist für sein Gerät selbst verantwortlich. Ein Eingriff kann das Gerät unbrauchbar machen, Garantie- oder Gewährleistungsansprüche gegenüber Dritten berühren und Daten auf dem Gerät verändern. Das Drehbuch sieht deshalb vor jeder Änderung ein vollständiges Backup und einen Rückweg vor.
-- **Keine Gewähr, keine Haftung.** Die Inhalte sind nach bestem Wissen und Gewissen erstellt und an je einem SoundTouch 20 und SoundTouch 10 (Firmware 27.0.1) getestet. Es gibt keine Zusage, dass sie fehlerfrei sind, mit anderen Geräten oder Firmware-Ständen funktionieren oder dass ein umgebautes Gerät dauerhaft funktioniert. Eine Haftung für Schäden, Datenverlust oder Defekte ist ausgeschlossen, soweit das gesetzlich zulässig ist (unberührt bleibt die Haftung für Vorsatz, grobe Fahrlässigkeit und Schäden an Leben, Körper oder Gesundheit).
-- **KI-Agenten verhalten sich nicht immer gleich.** Das Drehbuch wurde mit Claude Code und den Modellen Claude Opus 5.5 und Sonnet 5.5 erstellt und durchgespielt (Stand 12/2026). Andere oder spätere Modelle können Schritte anders auslegen. Lies mit, was der Agent vorschlägt, bevor du etwas bestätigst.
+## Disclaimer
+- **No affiliation with Bose.** This is a private, independent project. It is not affiliated with, endorsed or reviewed by Bose Corporation. "Bose" and "SoundTouch" are trademarks of their respective owners and are used here only to identify the devices.
+- **No Bose software in this repo.** The repo contains no firmware, programs or keys from Bose. The firmware on the device is neither modified nor redistributed. soundtouch-revive places its own files on the writable partition of your own device and uses access mechanisms the firmware itself provides. Its sole purpose is to keep using your own device privately after the cloud services ended. It is not intended to infringe anyone's rights or to harm anyone.
+- **Use at your own risk.** If you apply the playbook, you are responsible for your device. Modifying it can render the device unusable, affect warranty or guarantee claims against third parties and change data on the device. That is why the playbook requires a complete backup and a way back before any change.
+- **No warranty, no liability.** The content was written to the best of my knowledge and tested on one SoundTouch 20 and one SoundTouch 10 (firmware 27.0.1). There is no guarantee that it is free of errors, works with other devices or firmware versions, or that a converted device will keep working in the long run. Liability for damage, data loss or defects is excluded to the extent permitted by law (liability for intent, gross negligence and injury to life, body or health remains unaffected).
+- **AI agents don't always behave the same.** The playbooks were written and run through with Claude Code and the models Claude Opus 5.5 and Sonnet 5.5 (as of 12/2026). Other or later models may interpret steps differently. Read what the agent proposes before you confirm anything.
 
-## Warum es dieses Projekt gibt
-Ich habe für den SoundTouch 20 349 € und für den SoundTouch 10 99 € bezahlt. Technisch funktionieren beide einwandfrei, durch die Abschaltung der Bose-Server im Mai 2026 und das letzte Update waren die Preset-Tasten und die App aber nicht mehr nutzbar. Das fand ich schade, für Geräte in diesem Preisbereich.
+## Why this project exists
+I paid €349 for the SoundTouch 20 and €99 for the SoundTouch 10. Technically both work perfectly, but after Bose shut down its servers in May 2026 and shipped its last update, the preset buttons and the app were no longer usable. I found that a shame for devices in this price range.
 
-Wenn der Hersteller ein Gerät nicht mehr unterstützt, kümmere ich mich eben selbst darum. Mit diesem Repo nutze ich beide Geräte privat weiter, ohne von Servern oder Diensten Dritter abzuhängen. Seit vielen Wochen laufen sie bei mir fast täglich, bisher ohne Fehler oder Ausfälle (Stand 12/2026). Die Software ist bewusst klein gehalten: wenig Speicher und Rechenzeit, keine Verbindungen außer zu den gewählten Radiosendern und den Zeitservern der PTB, und nichts, was sie nicht tun soll.
+If the manufacturer no longer supports a device, I'll take care of it myself. With this repo I keep using both devices privately, without depending on third-party servers or services. They have been running almost daily for many weeks now, without errors or outages so far (as of 12/2026). The software is deliberately small: little memory and CPU time, no connections except to the selected radio stations and the PTB time servers, and nothing it isn't supposed to do.
 
-Ob man so etwas mit seinem Gerät macht, muss jeder selbst entscheiden.
-
+Whether you do something like this with your own device is up to you.

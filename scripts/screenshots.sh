@@ -24,8 +24,8 @@ shot() {
     --window-size="${4/x/,}" --virtual-time-budget=4000 --screenshot="$OUT/$1.png" "http://127.0.0.1:$2$3" >/dev/null 2>&1
   echo "$OUT/$1.png"
 }
-shot st20-anmelden    8098 /login      1280x900
-shot st20-einstellungen 8098 /demo-login 1280x1760
-shot st20-handy       8098 /demo-login  412x1700
-shot st10-anmelden    8097 /login       1280x900
-shot st10-einstellungen 8097 /demo-login 1280x1760
+shot anmelden             8098 /login      1280x900
+shot anmelden-handy       8098 /login      412x860
+shot einstellungen        8098 /demo-login 1280x1760
+shot einstellungen-handy  8098 /demo-login 412x1700
+shot st10-einstellungen   8097 /demo-login 1280x1760

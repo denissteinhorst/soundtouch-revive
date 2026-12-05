@@ -1,11 +1,11 @@
-# soundtouch-revive – Hinweise für KI-Agenten
+# soundtouch-revive – notes for AI agents
 
-Dieses Repo ist ein **Drehbuch**, um einen Bose SoundTouch (20 oder 10) nach dem Ende der Bose-Cloud lokal weiter zu betreiben. Es gibt kein Skript, das das Gerät auf Knopfdruck umbaut. Du führst den Nutzer Schritt für Schritt durch den Ablauf.
+This repo is a **playbook** for keeping a Bose SoundTouch (20 or 10) running locally after the end of the Bose cloud. There is no script that converts the device at the push of a button. You guide the user through the procedure step by step.
 
-**Will der Nutzer ein Gerät wiederbeleben bzw. umbauen (oder ist unklar, was er will): lies zuerst [`START-HIER.md`](START-HIER.md) und frag, welches Gerät es ist.** Danach nur das passende Drehbuch verwenden:
+**If the user wants to revive or convert a device (or it is unclear what they want): first read [`START-HERE.md`](START-HERE.md) and ask which device it is.** Then only use the matching playbook:
 - SoundTouch 20: [`docs/DREHBUCH-ST20.md`](docs/DREHBUCH-ST20.md)
 - SoundTouch 10: [`docs/DREHBUCH-ST10.md`](docs/DREHBUCH-ST10.md)
 
-Für Fragen zum Projekt: [`README.md`](README.md) (Voraussetzungen, Funktionsumfang, Haftungsausschluss), Technik in [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) und [`research/`](research/).
+For questions about the project: [`README.md`](README.md) (requirements, features, disclaimer), technical details in [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md) and [`research/`](research/). These documents are in German.
 
-Immer: Mit dem Nutzer Deutsch sprechen. Nie Befehle auf Port 17000 (TAP-Konsole), nie das Root-Dateisystem des Geräts beschreiben, vor jeder Installation ein geprüftes Backup.
+Always: talk to the user in the user's language. Never send commands to port 17000 (TAP console), never write to the device's root file system, always make a verified backup before any installation.
