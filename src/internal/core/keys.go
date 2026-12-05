@@ -140,12 +140,14 @@ func (s *Server) readKeys(ctx context.Context) error {
 			continue
 		}
 		if s.Display == nil {
-			// SoundTouch 10: die Zeile verrät den Standby nicht
-			if st, err := s.Bose.Standby(ctx); err != nil || !st {
+			// SoundTouch 10: die Zeile verrät den Zustand nicht. Erlaubt sind Standby und „eingeschaltet
+			// ohne Quelle“ (INVALID_SOURCE, z. B. direkt nach dem Verbinden mit dem WLAN), nie während der Wiedergabe.
+			if idle, err := s.Bose.Idle(ctx); err != nil || !idle {
+				log.Printf("tasten: Lauter + Leiser erkannt, aber es läuft eine Wiedergabe – keine Ansage")
 				continue
 			}
 			shown = now
-			log.Printf("tasten: Lauter + Leiser im Standby, lese Adresse und Passwort vor")
+			log.Printf("tasten: Lauter + Leiser ohne Wiedergabe, lese Adresse und Passwort vor")
 			go s.Announce(context.Background())
 			continue
 		}

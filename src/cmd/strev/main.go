@@ -160,6 +160,7 @@ func runCore(args []string) {
 func runWeb(args []string) {
 	fs := flag.NewFlagSet("web", flag.ExitOnError)
 	addr := fs.String("listen", "0.0.0.0:443", "Adresse")
+	redir := fs.String("http-redirect", "auto", "HTTP-Umleitung auf https (auto = 0.0.0.0:8088 bei Geräten ohne LAN, leer = aus)")
 	idle := fs.Duration("idle", 15*time.Minute, "Sitzungs-Leerlauf (nur für Tests ändern)")
 	_ = fs.Parse(args)
 
@@ -170,6 +171,19 @@ func runWeb(args []string) {
 	ln, err := net.Listen("tcp4", *addr)
 	if err != nil {
 		log.Fatalf("listen: %v", err)
+	}
+	// SoundTouch 10: Port 80 aus dem WLAN wird auf 8088 umgeleitet (strev-fw.sh), dort geht es weiter zu https
+	if *redir == "auto" {
+		*redir = ""
+		if _, err := net.InterfaceByName("eth0"); err != nil {
+			*redir = "0.0.0.0:8088"
+		}
+	}
+	var rln net.Listener
+	if *redir != "" {
+		if rln, err = net.Listen("tcp4", *redir); err != nil {
+			log.Printf("http-redirect: %v", err)
+		}
 	}
 	// Rechte abgeben: ab hier als nobody (Go setzt die IDs für alle Threads)
 	if os.Getuid() == 0 {
@@ -200,6 +214,12 @@ func runWeb(args []string) {
 		MaxHeaderBytes:    16 << 10,
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
 		ErrorLog:          log.New(discard{}, "", 0), // TLS-Handshake-Fehler (Browserwarnungen) nicht loggen
+	}
+	if rln != nil {
+		rs := &http.Server{Handler: web.RedirectHTTPS(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10,
+			ErrorLog: log.New(discard{}, "", 0)}
+		go func() { log.Printf("http-redirect: %v", rs.Serve(rln)) }()
+		log.Printf("web: Umleitung http → https auf %s", rln.Addr())
 	}
 	log.Printf("web %s lauscht auf %s als uid %d, Zertifikat %s", version, *addr, os.Getuid(), web.Fingerprint(cert))
 	log.Fatal(srv.ServeTLS(ln, "", ""))

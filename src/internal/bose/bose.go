@@ -350,3 +350,13 @@ func (c *Client) Key(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+// Idle meldet, ob nichts abgespielt wird: Standby oder eingeschaltet ohne Quelle (INVALID_SOURCE,
+// so steht der SoundTouch 10 z. B. nach dem Verbinden mit einem WLAN da).
+func (c *Client) Idle(ctx context.Context) (bool, error) {
+	b, err := c.do(ctx, http.MethodGet, "/now_playing", nil, 5*time.Second)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Contains(b, []byte(`source="STANDBY"`)) || bytes.Contains(b, []byte(`source="INVALID_SOURCE"`)), nil
+}

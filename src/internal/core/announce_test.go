@@ -18,7 +18,8 @@ import (
 // fakeBose bildet die Teile der Web-API nach, die die Ansage benutzt.
 type fakeBose struct {
 	mu      sync.Mutex
-	source  string // STANDBY oder LOCAL_INTERNET_RADIO
+	source  string    // STANDBY, INVALID_SOURCE oder LOCAL_INTERNET_RADIO
+	endAt   time.Time // ab dann meldet die Wiedergabe „zu Ende“ (INVALID_SOURCE); leer = nie
 	volume  int
 	volSets []string
 	keys    []string
@@ -31,8 +32,11 @@ func (f *fakeBose) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	switch r.URL.Path {
 	case "/now_playing":
-		if f.source == "STANDBY" {
-			io.WriteString(w, `<nowPlaying source="STANDBY"><ContentItem source="STANDBY" /></nowPlaying>`)
+		if f.source == "LOCAL_INTERNET_RADIO" && !f.endAt.IsZero() && time.Now().After(f.endAt) {
+			f.source = "INVALID_SOURCE"
+		}
+		if f.source == "STANDBY" || f.source == "INVALID_SOURCE" {
+			io.WriteString(w, `<nowPlaying source="`+f.source+`"><ContentItem source="`+f.source+`" /></nowPlaying>`)
 		} else {
 			io.WriteString(w, `<nowPlaying source="LOCAL_INTERNET_RADIO"><stationName>Einrichtung</stationName><playStatus>PLAY_STATE</playStatus></nowPlaying>`)
 		}
@@ -178,5 +182,38 @@ func TestAnnounceNotFromStandby(t *testing.T) {
 	defer fb.mu.Unlock()
 	if len(fb.keys) != 0 || len(fb.volSets) != 0 {
 		t.Errorf("Tasten %v, Lautstärke %v", fb.keys, fb.volSets)
+	}
+}
+
+// SoundTouch 10 nach dem WLAN-Wechsel: eingeschaltet ohne Quelle gilt wie Standby.
+func TestAnnounceFromInvalidSource(t *testing.T) {
+	fb := &fakeBose{source: "INVALID_SOURCE", volume: 40}
+	api := httptest.NewServer(fb)
+	defer api.Close()
+	v, _ := announce.New(silentClips())
+	s := newServer(t)
+	s.Bose, s.Voice, s.sess.pw = bose.New(api.URL), v, "1234-5678"
+	s.Announce(context.Background())
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
+	if len(fb.selects) != 1 || fb.source != "STANDBY" {
+		t.Errorf("select %d, danach %s", len(fb.selects), fb.source)
+	}
+}
+
+// Am Ende des Streams springt BoseApp auf INVALID_SOURCE: gilt als fertig, danach Standby.
+func TestAnnounceEndsWithInvalidSource(t *testing.T) {
+	fb := &fakeBose{source: "STANDBY", volume: 40}
+	api := httptest.NewServer(fb)
+	defer api.Close()
+	v, _ := announce.New(silentClips())
+	s := newServer(t)
+	s.Bose, s.Voice, s.sess.pw = bose.New(api.URL), v, "1234-5678"
+	fb.endAt = time.Now().Add(4 * time.Second)
+	s.Announce(context.Background())
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
+	if fb.source != "STANDBY" || len(fb.keys) != 2 {
+		t.Errorf("nicht zurück im Standby: %s, Tasten %v", fb.source, fb.keys)
 	}
 }

@@ -22,7 +22,7 @@ if [[ ! -x "$T/venv/bin/python" ]]; then
   python3 -m venv "$T/venv" || { echo "FEHLER: python3-venv fehlt (Debian: sudo apt install python3-venv)"; exit 1; }
 fi
 # auch nach einem abgebrochenen Lauf (z. B. Netzwerkfehler) erneut installieren
-if ! "$T/venv/bin/python" -I -c "import piper, lameenc" 2>/dev/null; then
+if ! "$T/venv/bin/python" -I -c "import lameenc; import piper_tts" 2>/dev/null && ! "$T/venv/bin/python" -I -c "import lameenc; import piper" 2>/dev/null; then
   "$T/venv/bin/pip" install -q piper-tts lameenc || { echo "FEHLER: pip install piper-tts lameenc fehlgeschlagen (Internet/Firewall?)"; exit 1; }
 fi
 for f in "$VOICE.onnx" "$VOICE.onnx.json"; do
@@ -33,7 +33,11 @@ echo "Stimme: $(sha256sum "$T/$VOICE.onnx" 2>/dev/null || shasum -a 256 "$T/$VOI
 "$T/venv/bin/python" -I - "$T/$VOICE.onnx" "$OUT" <<'PY'
 import array, io, sys, wave
 import lameenc
-from piper import PiperVoice
+try:  # Paket heißt ab piper-tts 1.4 „piper_tts“, „piper“ entfällt mit 2.0
+    import piper_tts as piper
+except ImportError:
+    import piper
+PiperVoice = piper.PiperVoice
 
 model, out = sys.argv[1:]
 RATE = 22050
@@ -53,8 +57,7 @@ def synth(text):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         if hasattr(voice, "synthesize_wav"):  # piper-tts ≥ 1.3
-            from piper import SynthesisConfig
-            voice.synthesize_wav(text, wf, syn_config=SynthesisConfig(length_scale=LENGTH_SCALE))
+            voice.synthesize_wav(text, wf, syn_config=piper.SynthesisConfig(length_scale=LENGTH_SCALE))
         else:
             voice.synthesize(text, wf, length_scale=LENGTH_SCALE)
     buf.seek(0)

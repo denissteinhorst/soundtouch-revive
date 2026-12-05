@@ -72,6 +72,9 @@ R=$(S 'cd /mnt/nv/strev && sha256sum bin/strev bin/strev-boot.sh bin/strev-fw.sh
 [[ "$L" == "$R" ]] || { echo "FEHLER: Prüfsummen weichen ab"; exit 1; }
 echo "Prüfsummen OK"
 
+# Modell vor dem Neustart bestimmen (ST10: sshd startet erst ~30 s nach dem Boot über den Wächter)
+S 'test -e /sys/class/net/eth0' && USBMODEL=0 || USBMODEL=1
+
 echo "--- Neustart"
 # Das Sitzungspasswort (NNNN-NNNN) erzeugt strev core bei jedem Start neu und zeigt es 30 s im Display an.
 S 'rm -f /mnt/nv/strev_aus; sync; reboot' || true
@@ -82,7 +85,7 @@ for i in $(seq 1 60); do
 done
 curl -sk -m 5 -o /dev/null -w "Weboberfläche: HTTP %{http_code}\n" "https://$HOST/login"
 echo "Zertifikat (SHA-256): $(echo | openssl s_client -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
-if S 'test -e /sys/class/net/eth0'; then
+if [[ $USBMODEL == 0 ]]; then
   echo "Passwort: steht jetzt 30 s im Display des Lautsprechers (NNNN-NNNN)."
 else
   echo "Passwort: im Standby Lauter + Leiser gleichzeitig drücken, das Gerät liest Adresse und Passwort vor."

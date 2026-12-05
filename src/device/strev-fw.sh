@@ -15,6 +15,10 @@ IPT=/usr/sbin/iptables
 # usbmodel: kein LAN-Anschluss, Wartungszugang über usb0 (SoundTouch 10)
 usbmodel() { [ ! -e /sys/class/net/eth0 ]; }
 
+# usbmodel: http://<WLAN-IP>/ zeigt sonst Boses WLAN-Setup-Seite (Port 80). Aus dem WLAN auf die
+# Umleitung von strev web (8088 → https) lenken; über USB bleibt die Bose-Seite für die Ersteinrichtung.
+NAT_RULE="-i wlan0 -p tcp -m tcp --dport 80 -j REDIRECT --to-ports 8088"
+
 # INPUT-Regeln für usbmodel (Reihenfolge wie nach dem Einfügen mit -I INPUT 1)
 input_rules() {
   usbmodel || return 0
@@ -53,13 +57,17 @@ case "$1" in
       # shellcheck disable=SC2086
       $IPT -C INPUT $r 2>/dev/null || $IPT -I INPUT 1 $r
     done
+    # shellcheck disable=SC2086
+    usbmodel && { $IPT -t nat -C PREROUTING $NAT_RULE 2>/dev/null || $IPT -t nat -A PREROUTING $NAT_RULE; }
     ;;
   check)
     $IPT -S OUTPUT 2>/dev/null | grep -q -- "-j STREV_OUT" && $IPT -S OUTPUT | grep -q -- "-A OUTPUT -j DROP" || exit 1
     input_rules | while read -r r; do
       # shellcheck disable=SC2086
       $IPT -C INPUT $r 2>/dev/null || exit 1
-    done
+    done || exit 1
+    # shellcheck disable=SC2086
+    if usbmodel; then $IPT -t nat -C PREROUTING $NAT_RULE 2>/dev/null || exit 1; fi
     ;;
   input)
     # Die Bose-Firewall erzeugt die INPUT-Regeln bei jeder IP-Änderung aus dem aktuellen Subnetz neu

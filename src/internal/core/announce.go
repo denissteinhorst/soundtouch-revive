@@ -97,7 +97,8 @@ func (s *Server) Announce(ctx context.Context) {
 	s.setScene(announceScene, time.Now().Add(total))
 	defer s.setScene("", time.Time{})
 
-	wasStandby, _ := s.Bose.Standby(ctx)
+	// danach zurück in den Standby, wenn vorher nichts lief (Standby oder ohne Quelle)
+	wasStandby, _ := s.Bose.Idle(ctx)
 	vol, verr := s.Bose.Volume(ctx)
 	raised := verr == nil && vol.Actual < minAnnounceVolume
 	if raised {
@@ -124,7 +125,7 @@ func (s *Server) Announce(ctx context.Context) {
 	}
 	// zurück in den Standby, aber nur, wenn noch die Ansage läuft (nicht etwa Bluetooth, das jemand eingeschaltet hat)
 	if wasStandby && !interrupted {
-		if np, err := s.Bose.NowPlaying(ctx); err == nil && np.Source == "LOCAL_INTERNET_RADIO" {
+		if np, err := s.Bose.NowPlaying(ctx); err == nil && (np.Source == "LOCAL_INTERNET_RADIO" || np.Source == "INVALID_SOURCE") {
 			if err := s.Bose.Key(ctx, "POWER"); err != nil {
 				log.Printf("ansage: Standby: %v", err)
 			}
@@ -140,7 +141,9 @@ func (s *Server) Announce(ctx context.Context) {
 }
 
 // waitAnnouncement wartet, bis die Ansage abgespielt ist: höchstens Dauer + 20 s ab Start der
-// Wiedergabe, früher, wenn jemand die Quelle wechselt oder das Gerät ausschaltet. true = abgebrochen.
+// Wiedergabe. Am Ende des Streams springt BoseApp selbst auf INVALID_SOURCE (eingeschaltet ohne
+// Quelle), das gilt als fertig. true = abgebrochen: jemand hat ausgeschaltet (STANDBY) oder eine
+// andere Quelle gewählt (Bluetooth, AUX, Sender) – dann bleibt der Zustand, wie er ist.
 func (s *Server) waitAnnouncement(ctx context.Context, dur time.Duration) bool {
 	start := time.Now()
 	var playing time.Time
@@ -150,18 +153,23 @@ func (s *Server) waitAnnouncement(ctx context.Context, dur time.Duration) bool {
 		if err != nil {
 			continue
 		}
-		if np.Source != "LOCAL_INTERNET_RADIO" || (np.StationName != "" && np.StationName != announceName) {
-			if !playing.IsZero() {
-				log.Printf("ansage: Quelle gewechselt, Ansage abgebrochen")
-				return true
+		ours := np.Source == "LOCAL_INTERNET_RADIO" && (np.StationName == "" || np.StationName == announceName)
+		switch {
+		case ours:
+			if playing.IsZero() && np.PlayStatus == "PLAY_STATE" {
+				playing = time.Now()
 			}
-			continue
-		}
-		if playing.IsZero() && np.PlayStatus == "PLAY_STATE" {
-			playing = time.Now()
-		}
-		if !playing.IsZero() && time.Since(playing) > dur+2*time.Second {
+			if !playing.IsZero() && time.Since(playing) > dur+2*time.Second {
+				return false
+			}
+		case playing.IsZero():
+			// Wiedergabe noch nicht gestartet
+		case np.Source == "INVALID_SOURCE":
+			log.Printf("ansage: zu Ende abgespielt (%v)", time.Since(playing).Round(time.Second))
 			return false
+		default:
+			log.Printf("ansage: abgebrochen (%s)", np.Source)
+			return true
 		}
 	}
 	return false
