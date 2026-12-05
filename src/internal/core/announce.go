@@ -32,6 +32,13 @@ type announcement struct {
 
 func (s *Server) announceURL() string { return s.Base + announcePath }
 
+// announcing meldet, ob gerade eine Ansage vorbereitet ist bzw. läuft.
+func (s *Server) announcing() bool {
+	s.ann.mu.Lock()
+	defer s.ann.mu.Unlock()
+	return s.ann.data != nil
+}
+
 // announceItem ist der ContentItem, den BoseApp für die Ansage abspielt.
 func (s *Server) announceItem() bose.ContentItem {
 	return bose.ContentItem{

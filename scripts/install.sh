@@ -19,6 +19,8 @@ DEV=$(S 'curl -s -m 10 http://127.0.0.1:8090/info' | grep -o 'deviceID="[0-9A-F]
 grep -l "$DEV" backup/2*/api-info.xml 2>/dev/null | while read -r f; do [[ -f "$(dirname "$f")/SHA256SUMS" ]] && echo ok; done | grep -q ok \
   || { echo "FEHLER: kein Backup für dieses Gerät ($DEV) unter backup/ – zuerst scripts/backup.sh"; exit 1; }
 scripts/build.sh
+# Modell bestimmen (ST10 = kein eth0; dort startet sshd nach einem Neustart erst ~30 s später)
+S 'test -e /sys/class/net/eth0' && USBMODEL=0 || USBMODEL=1
 
 echo "--- Originale sichern (einmalig)"
 S 'sh -s' <<'REMOTE'
@@ -59,6 +61,14 @@ C build/strev "$STREV_HOST":/mnt/nv/strev/bin/strev.new
 C src/device/strev-boot.sh src/device/strev-fw.sh "$STREV_HOST":/mnt/nv/strev/bin/
 C src/device/hosts src/device/ntpservers.txt src/device/OverrideSdkPrivateCfg.xml build/device/update_iptables "$STREV_HOST":/mnt/nv/strev/etc/
 C src/device/rc.local "$STREV_HOST":/mnt/nv/rc.local.new
+if [[ $USBMODEL == 1 ]]; then
+  # SoundTouch 10: LED-Helligkeit (ledfix). Als .new kopieren und umbenennen: Rhino hat die laufende
+  # Bibliothek geladen, Überschreiben an Ort und Stelle brächte Rhino zum Absturz.
+  S 'mkdir -p /mnt/nv/strev/lib'
+  C src/device/ledfix/libledfix.so "$STREV_HOST":/mnt/nv/strev/lib/libledfix.so.new
+  C src/device/rhino-ledfix.sh "$STREV_HOST":/mnt/nv/strev/bin/rhino-ledfix.sh.new
+  S 'cd /mnt/nv/strev && chmod 644 lib/libledfix.so.new && chmod 755 bin/rhino-ledfix.sh.new && mv lib/libledfix.so.new lib/libledfix.so && mv bin/rhino-ledfix.sh.new bin/rhino-ledfix.sh'
+fi
 S 'set -e; cd /mnt/nv/strev
 mv bin/strev.new bin/strev; mv /mnt/nv/rc.local.new /mnt/nv/rc.local
 rm -f etc/shadow   # SSH ohne Passwort (nur mit Wartungs-Stick), /etc/shadow wird nicht mehr überlagert
@@ -70,10 +80,12 @@ echo "--- Prüfsummen vergleichen"
 L=$(shasum -a 256 build/strev src/device/strev-boot.sh src/device/strev-fw.sh src/device/hosts src/device/ntpservers.txt src/device/OverrideSdkPrivateCfg.xml build/device/update_iptables src/device/rc.local | awk '{print $1}')
 R=$(S 'cd /mnt/nv/strev && sha256sum bin/strev bin/strev-boot.sh bin/strev-fw.sh etc/hosts etc/ntpservers.txt etc/OverrideSdkPrivateCfg.xml etc/update_iptables /mnt/nv/rc.local' | awk '{print $1}')
 [[ "$L" == "$R" ]] || { echo "FEHLER: Prüfsummen weichen ab"; exit 1; }
+if [[ $USBMODEL == 1 ]]; then
+  L=$(shasum -a 256 src/device/ledfix/libledfix.so src/device/rhino-ledfix.sh | awk '{print $1}')
+  R=$(S 'cd /mnt/nv/strev && sha256sum lib/libledfix.so bin/rhino-ledfix.sh' | awk '{print $1}')
+  [[ "$L" == "$R" ]] || { echo "FEHLER: Prüfsummen ledfix weichen ab"; exit 1; }
+fi
 echo "Prüfsummen OK"
-
-# Modell vor dem Neustart bestimmen (ST10: sshd startet erst ~30 s nach dem Boot über den Wächter)
-S 'test -e /sys/class/net/eth0' && USBMODEL=0 || USBMODEL=1
 
 echo "--- Neustart"
 # Das Sitzungspasswort (NNNN-NNNN) erzeugt strev core bei jedem Start neu und zeigt es 30 s im Display an.

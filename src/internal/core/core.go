@@ -74,6 +74,7 @@ type Server struct {
 	sceneEnd  time.Time
 
 	metaMu    sync.Mutex
+	lastSlot  int       // zuletzt gespielte Taste (für die Ansage: Fortsetzen nach Ein/Aus)
 	metaGen   int       // zählt Stream-Starts; nur der neueste Stream setzt Metadaten
 	metaTitle string    // letzter ICY-StreamTitle des laufenden Streams
 	metaSince time.Time // Start des laufenden Streams
@@ -172,8 +173,22 @@ func (s *Server) station(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st.StreamURL == s.announceURL() {
-		log.Printf("station: Ansage")
-		bmx.WriteJSON(w, bmx.NewPlayback(announceName, s.announceURL()))
+		if s.announcing() {
+			log.Printf("station: Ansage")
+			bmx.WriteJSON(w, bmx.NewPlayback(announceName, s.announceURL()))
+			return
+		}
+		// Ein/Aus setzt die zuletzt gespielte Quelle fort. War das die Ansage, gibt es sie nicht mehr:
+		// stattdessen den zuletzt gespielten Sender (sonst Taste 1), statt still mit Fehler zu bleiben.
+		s.metaMu.Lock()
+		n := s.lastSlot
+		s.metaMu.Unlock()
+		if n < 1 || n > config.Slots {
+			n = 1
+		}
+		p := s.config().Presets[n-1]
+		log.Printf("station: Ansage vorbei, setze mit Taste %d fort (%s)", n, p.Name)
+		bmx.WriteJSON(w, bmx.NewPlayback(p.Name, s.Base+"/stream/"+strconv.Itoa(n)))
 		return
 	}
 	cfg := s.config()
@@ -198,6 +213,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	log.Printf("stream: Taste %d (%s)", n, p.Name)
 	s.metaMu.Lock()
 	s.metaGen++
+	s.lastSlot = n
 	gen := s.metaGen
 	s.metaTitle = ""
 	s.metaSince = time.Now()

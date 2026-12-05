@@ -217,3 +217,33 @@ func TestAnnounceEndsWithInvalidSource(t *testing.T) {
 		t.Errorf("nicht zurück im Standby: %s, Tasten %v", fb.source, fb.keys)
 	}
 }
+
+// Nach der Ansage setzt Ein/Aus die „Einrichtung“ fort: dann den zuletzt gespielten Sender liefern.
+func TestAnnounceStationAfterwards(t *testing.T) {
+	s := newServer(t)
+	h := s.Handler()
+	loc := bmx.Location(bmx.Station{Name: announceName, StreamURL: s.announceURL()})
+	get := func() string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", bmx.OrionPath+loc, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("Orion: %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if b := get(); !strings.Contains(b, "/stream/1") {
+		t.Errorf("ohne vorherigen Sender nicht Taste 1: %s", b)
+	}
+	s.metaMu.Lock()
+	s.lastSlot = 4
+	s.metaMu.Unlock()
+	if b := get(); !strings.Contains(b, "/stream/4") || strings.Contains(b, announcePath) {
+		t.Errorf("nicht der zuletzt gespielte Sender: %s", b)
+	}
+	s.ann.mu.Lock()
+	s.ann.data, s.ann.serve = []byte{1}, 1
+	s.ann.mu.Unlock()
+	if b := get(); !strings.Contains(b, announcePath) {
+		t.Errorf("während der Ansage nicht die Ansage: %s", b)
+	}
+}

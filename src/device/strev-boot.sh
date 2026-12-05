@@ -26,6 +26,22 @@ bind_all() {
 }
 bind_all
 
+# 2b. SoundTouch 10: LED-Helligkeit (ledfix). Rhino startet über rhino-ledfix.sh mit LD_PRELOAD.
+# Schutz vor Startschleifen: Die Markierung ledfix-probe entfernt erst der Wächter, wenn Rhino eine
+# Minute lang läuft. Liegt sie beim nächsten Start noch da, bleibt ledfix aus (Bose-Originalzustand).
+# Dauerhaft aus: touch $S/etc/ledfix-aus
+LF=$S/etc/ledfix-probe
+if [ ! -e /sys/class/net/eth0 ] && [ -f $S/lib/libledfix.so ] && [ ! -e $S/etc/ledfix-aus ]; then
+  if [ -e $LF ]; then
+    log "ledfix: letzter Start nicht bestätigt, bleibt aus (rm $LF zum erneuten Versuch)"
+  elif ! grep -q " /opt/Bose/Rhino " /proc/mounts; then
+    mkdir -p $V/orig && touch $V/orig/Rhino && touch $LF && sync \
+      && mount -o bind /opt/Bose/Rhino $V/orig/Rhino \
+      && mount -o bind $S/bin/rhino-ledfix.sh /opt/Bose/Rhino \
+      && log "ledfix: Rhino startet mit angepasster LED-Helligkeit"
+  fi
+fi
+
 # 3. Egress-Firewall sofort (der Bose-Firewall-Prozess startet erst mit S99 und übernimmt sie dann)
 $S/bin/strev-fw.sh apply && log "Firewall-Regeln gesetzt"
 
@@ -58,6 +74,11 @@ respawn web $S/bin/strev web
       if [ ! -e $V/wifitest ] || [ -n "$(find $V/wifitest -mmin +3 2>/dev/null)" ]; then
         ip link set eth0 up; rm -f $V/wifitest; log "Wächter: eth0 wieder eingeschaltet"
       fi
+    fi
+    # ledfix bestätigen, sobald Rhino eine Minute stabil läuft
+    if [ -e $LF ] && grep -q " /opt/Bose/Rhino " /proc/mounts; then
+      p=$(pidof Rhino) && [ -n "$p" ] && [ $(( $(cut -d. -f1 /proc/uptime) - $(cut -d" " -f22 /proc/$p/stat) / 100 )) -gt 60 ] \
+        && grep -q libledfix /proc/$p/maps && { rm -f $LF; sync; log "Wächter: ledfix aktiv und bestätigt"; }
     fi
     pidof telnetd >/dev/null && { killall telnetd; log "Wächter: telnetd beendet"; }
     if [ -e /sys/class/net/eth0 ]; then
